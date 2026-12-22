@@ -4,9 +4,12 @@
  */
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "course-sync",
+	"name": "auto-paper-course-sync",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-12-17",
+	"compatibility_flags": ["nodejs_compat"],
+	"workers_dev": false,
+	"preview_urls": false,
 	"observability": {
 		"enabled": true
 	},
@@ -16,7 +19,7 @@
   },
 	"d1_databases": [
 		{
-			"binding": "auto_paper_db",
+			"binding": "DB",
 			"database_name": "auto-paper-db",
 			"database_id": "1b2c7d6f-3a1a-4f54-9d4e-d9de429315d2"
 		}
@@ -24,7 +27,7 @@
 	"r2_buckets": [
 		{
 			"bucket_name": "auto-paper-files",
-			"binding": "auto_paper_files"
+			"binding": "FILES"
 		}
 	],
 	"queues": {
