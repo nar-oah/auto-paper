@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { SyncError } from './errors';
 
 const BASE_URL = 'https://canvards.taiskeji.com';
-const integer = z.union([z.number(), z.string().regex(/^\d+$/)]).pipe(z.coerce.number().int().nonnegative());
+const integer = z.union([z.number(), z.string().regex(/^\d+$/).transform(Number)]).pipe(z.int().nonnegative());
 const id = integer.pipe(z.number().positive());
 const course = z.object({ id, name: z.string() });
 const courses = z.object({ list: z.array(course) });
@@ -59,8 +59,9 @@ export class Platform {
 	private async request(path: string, fields?: Record<string, string>): Promise<Response> {
 		const url = BASE_URL + path;
 		const cookie = this.jar.getCookieStringSync(url);
-		const body = fields && new FormData();
-		if (fields && body) {
+		let body: FormData | undefined;
+		if (fields) {
+			body = new FormData();
 			for (const [key, value] of Object.entries(fields)) body.append(key, value);
 		}
 		// Do not forward credentials or session cookies to a redirect target.
@@ -76,6 +77,7 @@ export class Platform {
 		for (const header of response.headers.getSetCookie()) {
 			this.jar.setCookieSync(header, url, { ignoreError: true });
 		}
+		if (path === '/user/login.json' && [400, 401, 403].includes(response.status)) return response;
 		if (!response.ok) {
 			await response.body?.cancel();
 			const status = response.status;
@@ -126,7 +128,7 @@ export class Platform {
 			const response = await this.request('/user/login.json', { username, password, code, redirect: BASE_URL });
 			const { redirect, msg } = parse(envelope, await json(response));
 			const token = redirect && URL.parse(redirect)?.searchParams.get('token');
-			if (token) {
+			if (response.ok && token) {
 				this.token = token;
 				return;
 			}

@@ -14,6 +14,9 @@
 		"enabled": true
 	},
 	"upload_source_maps": true,
+	"vars": {
+		"CAPTCHA_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct"
+	},
 	"ai": {
     "binding": "AI"
   },
@@ -44,6 +47,12 @@
         "max_concurrency": 1,
         "max_retries": 3,
         "dead_letter_queue": "auto-paper-course-sync-dlq"
+      },
+      {
+        "queue": "auto-paper-course-sync-dlq",
+        "max_batch_size": 1,
+        "max_concurrency": 1,
+        "max_retries": 3
       }
     ]
   },
