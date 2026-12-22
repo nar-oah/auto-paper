@@ -1,0 +1,17 @@
+import type { CloudflareConfig } from 'cf/config';
+import { bindings } from 'cf/config';
+
+export default {
+	worker: {
+		name: 'web',
+		compatibilityDate: '2026-12-17',
+		observability: {
+			enabled: true
+		},
+		env: {
+			COURSE_SYNC: bindings.worker({
+				worker: 'auto-paper-course-sync'
+			})
+		}
+	}
+} satisfies CloudflareConfig;

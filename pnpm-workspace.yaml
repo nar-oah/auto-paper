@@ -1,0 +1,10 @@
+packages:
+  - "apps/*"
+  - "workers/*"
+  - "packages/*"
+
+engineStrict: true
+
+allowBuilds:
+  esbuild: true
+  workerd: true
