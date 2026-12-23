@@ -76,7 +76,7 @@ async function failOrRetry(
 	env: Env, task: Task, message: Message, failure: SyncError, cursor = task.cursor, writes: D1PreparedStatement[] = [],
 ) {
 	if (!failure.retryable) {
-		if (['CREDENTIALS', 'CONFIGURATION', 'CAPTCHA', 'CAPTCHA_MODEL', 'LOGIN_UNKNOWN', 'SESSION_INVALID', 'SESSION_KEY_INVALID'].includes(failure.code)) {
+		if (failure.code.startsWith('CAPTCHA') || ['CREDENTIALS', 'CONFIGURATION', 'LOGIN_UNKNOWN', 'SESSION_INVALID', 'SESSION_KEY_INVALID'].includes(failure.code)) {
 			await abortRun(env.DB, task.run_id, failure.code, task);
 		} else {
 			await finishTask(env.DB, task, failure.code, writes);

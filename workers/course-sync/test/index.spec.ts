@@ -16,7 +16,7 @@ function simulation() {
 	const pending: Work[] = [];
 	const send = vi.fn(async (body: Work) => { pending.push(body); });
 	const sendBatch = vi.fn(async (items: { body: Work }[]) => { pending.push(...items.map(({ body }) => body)); });
-	const run = vi.fn(async () => ({ response: 'a1B2' }));
+	const run = vi.fn(async () => ({ choices: [{ message: { content: 'a1B2' }, finish_reason: 'stop' }] }));
 	const bindings = {
 		...env, STUDENT_ID: 'test-user', STUDENT_PASSWORD: 'test-password', SESSION_KEY: crypto.randomUUID(),
 		SYNC_QUEUE: { send, sendBatch }, AI: { run },
@@ -174,6 +174,19 @@ describe('course sync worker', () => {
 		expect(s.run).toHaveBeenCalledTimes(2);
 		expect(pages).toBe(3);
 		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
+	});
+
+	it('stops the whole run if AI quota is exhausted during session renewal', async () => {
+		const s = simulation();
+		s.school.courses = () => result(links(2));
+		s.school.chapters = () => Response.json({ msg: '登录已失效' });
+		await s.start();
+		await s.deliver();
+		s.run.mockRejectedValueOnce(new Error('3036: sensitive'));
+		await s.drain();
+		expect(s.run).toHaveBeenCalledTimes(2);
+		expect(await s.latest()).toMatchObject({ data: { status: 'failed', error: 'CAPTCHA_QUOTA', failedCourses: 2 } });
+		expect(await env.DB.prepare('SELECT session FROM sync_runs').first('session')).toBeNull();
 	});
 
 	it('records ambiguous and failed attachments without preventing later downloads or other courses', async () => {

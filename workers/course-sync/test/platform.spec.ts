@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from '../src/platform';
 
 const base = 'https://canvards.taiskeji.com';
-const model = '@cf/meta/llama-4-scout-17b-16e-instruct';
+const model = '@cf/google/gemma-4-26b-a4b-it';
+const completion = (content: string, finish_reason = 'stop') => ({ choices: [{ message: { content }, finish_reason }] });
 const captcha = (id = 'fake') =>
 	new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png', 'Set-Cookie': 'sid=' + id + '; Path=/; HttpOnly' } });
 
 function mockSchool() {
-	const run = vi.fn(async () => ({ response: '0aZ9\n' }));
+	const run = vi.fn<() => Promise<unknown>>(async () => completion('0aZ9\n'));
 	const env = { AI: { run }, CAPTCHA_MODEL: model, STUDENT_ID: 'student', STUDENT_PASSWORD: 'fixture' } as unknown as Env;
 	const http = vi.fn<typeof globalThis.fetch>();
 	vi.stubGlobal('fetch', http);
@@ -49,9 +50,15 @@ describe('school API', () => {
 		expect(request.searchParams.has('r')).toBe(true);
 		expect(Number(request.searchParams.get('r'))).toBeGreaterThanOrEqual(0);
 		expect(Number(request.searchParams.get('r'))).toBeLessThan(1);
-		expect(run).toHaveBeenCalledWith(model, expect.objectContaining({
-			messages: [{ role: 'user', content: [expect.anything(), { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } }] }],
-		}));
+		expect(run).toHaveBeenCalledWith(model, {
+			messages: [{ role: 'user', content: [
+				{ type: 'text', text: expect.stringContaining('Preserve case') },
+				{ type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } },
+			] }],
+			temperature: 0,
+			max_completion_tokens: 16,
+			chat_template_kwargs: { enable_thinking: false },
+		}, { signal: expect.any(AbortSignal) });
 		checkForm(http.mock.calls[1], '/user/login.json', { username: 'student', password: 'fixture', redirect: base, code: '0aZ9' });
 		expect(new Headers(http.mock.calls[1][1]?.headers).get('Cookie')).toBe('sid=fake');
 		const restored = new Platform(env, await platform.session());
@@ -90,15 +97,19 @@ describe('school API', () => {
 
 	it('refreshes the image and cookies after a misread or a rejected code', async () => {
 		const { platform, run, http } = mockSchool();
-		run.mockResolvedValueOnce({ response: 'cannot tell' }).mockResolvedValueOnce({ response: '1234' });
+		run.mockResolvedValueOnce(completion('cannot tell')).mockResolvedValueOnce(completion('1234'));
 		http.mockResolvedValueOnce(captcha('1'))
 			.mockResolvedValueOnce(captcha('2'))
-			.mockResolvedValueOnce(Response.json({ msg: '验证码错误' }))
+			.mockResolvedValueOnce(Response.json({ msg: '验证码错误' }, { headers: { 'Set-Cookie': 'sid=rotated; Path=/' } }))
 			.mockResolvedValueOnce(captcha('3'))
-			.mockResolvedValueOnce(loginResult());
+			.mockResolvedValueOnce(Response.json({ redirect: '/home?token=abc%2B1' }));
 		await platform.login();
+		expect((await platform.session()).token).toBe('abc+1');
 		expect(run).toHaveBeenCalledTimes(3);
+		expect(new Set([0, 1, 3].map((i) => http.mock.calls[i][0])).size).toBe(3);
+		expect(new Headers(http.mock.calls[1][1]?.headers).get('Cookie')).toBe('sid=1');
 		expect(new Headers(http.mock.calls[2][1]?.headers).get('Cookie')).toBe('sid=2');
+		expect(new Headers(http.mock.calls[3][1]?.headers).get('Cookie')).toBe('sid=rotated');
 		expect(new Headers(http.mock.calls[4][1]?.headers).get('Cookie')).toBe('sid=3');
 		expect((http.mock.calls[2][1]?.body as FormData).get('code')).toBe('1234');
 		expect((http.mock.calls[4][1]?.body as FormData).get('code')).toBe('0aZ9');
@@ -113,6 +124,61 @@ describe('school API', () => {
 		http.mockImplementation(async (_, init) => init?.method === 'GET' ? captcha() : Response.json({ msg, redirect: 'invalid' }));
 		await expect(platform.login()).rejects.toMatchObject({ code, retryable: false });
 		expect(http).toHaveBeenCalledTimes(attempts * 2);
+	});
+
+	it.each([
+		['3036', 'CAPTCHA_QUOTA'], ['3040', 'CAPTCHA_BUSY'], ['5004', 'CAPTCHA_INPUT'],
+		['5028', 'CAPTCHA_UNAVAILABLE'], ['5035', 'CAPTCHA_ACCESS'], ['3007', 'CAPTCHA_TIMEOUT'],
+		['429', 'CAPTCHA_MODEL'],
+	])('classifies AI error %s without disclosing the upstream body or retrying', async (internalCode, code) => {
+		const { platform, run, http } = mockSchool();
+		http.mockResolvedValueOnce(captcha());
+		run.mockRejectedValueOnce(new Error(internalCode + ': sensitive'));
+		await expect(platform.login()).rejects.toMatchObject({ code, message: code, retryable: false });
+		expect(http).toHaveBeenCalledTimes(1);
+		expect(run).toHaveBeenCalledTimes(1);
+	});
+
+	it('exposes only the Cloudflare reference for an opaque internal error', async () => {
+		const { platform, run, http } = mockSchool();
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			http.mockResolvedValueOnce(captcha());
+			const reference = 'a'.repeat(24);
+			run.mockImplementationOnce(() => { throw new Error('internal error; reference = ' + reference + ' sensitive'); });
+			await expect(platform.login()).rejects.toMatchObject({ code: 'CAPTCHA_MODEL' });
+			expect(warn.mock.calls).toEqual([['CAPTCHA_MODEL', { reference }]]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('detects a missing binding before fetching a challenge', async () => {
+		const { env, http } = mockSchool();
+		await expect(new Platform({ ...env, AI: {} as Ai }).login()).rejects.toMatchObject({ code: 'CAPTCHA_BINDING' });
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it.each([{}, { choices: [] }, { choices: [{ message: { content: null } }] }, { response: '1234' }])(
+		'stops on an invalid completion schema',
+		async (output) => {
+			const { platform, run, http } = mockSchool();
+			http.mockResolvedValueOnce(captcha());
+			run.mockResolvedValueOnce(output);
+			await expect(platform.login()).rejects.toMatchObject({ code: 'CAPTCHA_RESPONSE' });
+			expect(http).toHaveBeenCalledTimes(1);
+		},
+	);
+
+	it('never submits truncated or ambiguous text and stops after three new images', async () => {
+		const { platform, run, http } = mockSchool();
+		http.mockImplementation(async () => captcha());
+		run.mockResolvedValueOnce(completion('0aZ9', 'length'))
+			.mockResolvedValueOnce(completion('code: ABCD'))
+			.mockResolvedValueOnce(completion(''));
+		await expect(platform.login()).rejects.toMatchObject({ code: 'CAPTCHA_UNREADABLE' });
+		expect(run).toHaveBeenCalledTimes(3);
+		expect(http.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'GET', 'GET']);
 	});
 
 	it('does not forward credentials to a redirect or expose upstream errors', async () => {

@@ -20,12 +20,31 @@ const page = z.object({
 	pageInfo: z.object({ pageCount: integer, page: id.optional(), pageSize: integer.optional(), recordsCount: integer.optional() }),
 });
 const envelope = z.object({ msg: z.string().nullish(), redirect: z.string().nullish(), result: z.unknown().optional() });
-const recognition = z.object({ response: z.string().trim().regex(/^[a-zA-Z0-9]{4}$/) });
+const recognition = z.object({
+	choices: z.array(z.object({ message: z.object({ content: z.string().trim() }), finish_reason: z.string().optional() })).min(1),
+});
 const expired = /未登[录陆]|请(?:重新|先)?登[录陆]|(?:登[录陆]|会话|token).*(?:失效|过期|超时|无效|错误|expired|invalid)|(?:expired|invalid) token|not logged in/i;
 
 export type Course = z.infer<typeof course>;
 export type Material = z.infer<typeof material>;
 export type Session = { token: string; jar: string };
+
+// Workers AI prefixes binding errors with an internal code. Never propagate the upstream body.
+function modelError(error: unknown): SyncError {
+	const message = error instanceof Error ? error.message : '';
+	const code = Number(/^(\d{4}):/.exec(message)?.[1]);
+	if (code === 3036) return new SyncError('CAPTCHA_QUOTA');
+	if (code === 3040) return new SyncError('CAPTCHA_BUSY');
+	if ([5004, 3003, 3006].includes(code)) return new SyncError('CAPTCHA_INPUT');
+	if ([5007, 3042, 5028].includes(code)) return new SyncError('CAPTCHA_UNAVAILABLE');
+	if ([5016, 5018, 3023, 3041, 5035].includes(code)) return new SyncError('CAPTCHA_ACCESS');
+	if (code === 3007 || code === 3008 || (error instanceof Error && error.name === 'TimeoutError')) {
+		return new SyncError('CAPTCHA_TIMEOUT');
+	}
+	const reference = /\binternal error; reference = ([a-z0-9]{24})\b/.exec(message)?.[1];
+	if (reference) console.warn('CAPTCHA_MODEL', { reference });
+	return new SyncError('CAPTCHA_MODEL');
+}
 
 function parse<T>(schema: z.ZodType<T>, data: unknown): T {
 	const result = schema.safeParse(data);
@@ -91,6 +110,7 @@ export class Platform {
 	}
 
 	private async captcha(): Promise<string | undefined> {
+		if (typeof this.env.AI?.run !== 'function') throw new SyncError('CAPTCHA_BINDING');
 		const response = await this.request('/service/code?r=' + Math.random());
 		if (!/^image\/png\b/i.test(response.headers.get('Content-Type') ?? '')) {
 			await response.body?.cancel();
@@ -100,43 +120,54 @@ export class Platform {
 			throw new SyncError('NETWORK', true);
 		});
 		const url = 'data:image/png;base64,' + btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
-		const output = await this.env.AI.run(this.env.CAPTCHA_MODEL, {
-			messages: [
-				{
-					role: 'user',
-					content: [
-						{ type: 'text', text: 'Transcribe the four letters or digits in this image. Preserve case. Output only those four characters.' },
-						{ type: 'image_url', image_url: { url } },
-					],
-				},
-			],
-			temperature: 0,
-			max_tokens: 16,
-		}).catch(() => {
-			throw new SyncError('CAPTCHA_MODEL');
-		});
-		return recognition.safeParse(output).data?.response;
+		let output: unknown;
+		try {
+			output = await this.env.AI.run(this.env.CAPTCHA_MODEL, {
+				messages: [
+					{
+						role: 'user',
+						content: [
+							{ type: 'text', text: 'Transcribe the four letters or digits in this image. Preserve case. Output only those four characters.' },
+							{ type: 'image_url', image_url: { url } },
+						],
+					},
+				],
+				temperature: 0,
+				chat_template_kwargs: { enable_thinking: false },
+				max_completion_tokens: 16,
+			}, { signal: AbortSignal.timeout(20000) });
+		} catch (error) {
+			throw modelError(error);
+		}
+		const choice = recognition.safeParse(output).data?.choices[0];
+		if (!choice) throw new SyncError('CAPTCHA_RESPONSE');
+		if (choice.finish_reason && choice.finish_reason !== 'stop') return;
+		return /^[a-zA-Z0-9]{4}$/.test(choice.message.content) ? choice.message.content : undefined;
 	}
 
 	async login(): Promise<void> {
 		const { STUDENT_ID: username, STUDENT_PASSWORD: password, CAPTCHA_MODEL } = this.env;
 		if (!username || !password || !CAPTCHA_MODEL) throw new SyncError('CONFIGURATION');
 		this.token = '';
+		let rejected = false;
 		for (let attempt = 0; attempt < 3; attempt++) {
 			const code = await this.captcha();
 			if (!code) continue;
 			const response = await this.request('/user/login.json', { username, password, code, redirect: BASE_URL });
 			const { redirect, msg } = parse(envelope, await json(response));
-			const token = redirect && URL.parse(redirect)?.searchParams.get('token');
+			const token = redirect && URL.parse(redirect, BASE_URL)?.searchParams.get('token');
 			if (response.ok && token) {
 				this.token = token;
 				return;
 			}
-			if (/验证码|校验码|captcha|verification code/i.test(msg ?? '')) continue;
+			if (/验证码|校验码|captcha|verification code/i.test(msg ?? '')) {
+				rejected = true;
+				continue;
+			}
 			if (/账[号户]|帐[号户]|用户名|学号|密码|password|username|credentials/i.test(msg ?? '')) throw new SyncError('CREDENTIALS');
 			throw new SyncError('LOGIN_UNKNOWN');
 		}
-		throw new SyncError('CAPTCHA');
+		throw new SyncError(rejected ? 'CAPTCHA' : 'CAPTCHA_UNREADABLE');
 	}
 
 	private async api<T>(path: string, fields: Record<string, string>, schema: z.ZodType<T>): Promise<T> {
