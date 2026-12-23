@@ -14,9 +14,13 @@
 		"enabled": true
 	},
 	"upload_source_maps": true,
+	"vars": {
+		"CAPTCHA_MODEL": "@cf/google/gemma-4-26b-a4b-it"
+	},
 	"ai": {
-    "binding": "AI"
-  },
+		"binding": "AI",
+		"remote": true
+	},
 	"d1_databases": [
 		{
 			"binding": "DB",
@@ -44,6 +48,12 @@
         "max_concurrency": 1,
         "max_retries": 3,
         "dead_letter_queue": "auto-paper-course-sync-dlq"
+      },
+      {
+        "queue": "auto-paper-course-sync-dlq",
+        "max_batch_size": 1,
+        "max_concurrency": 1,
+        "max_retries": 3
       }
     ]
   },

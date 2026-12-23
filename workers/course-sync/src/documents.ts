@@ -1,0 +1,101 @@
+import { SyncError } from './errors';
+import type { Material } from './platform';
+
+type Extension = 'doc' | 'docx';
+
+const MAX_FILE_SIZE = 16 * 1024 * 1024;
+const REDIRECTS = [301, 302, 303, 307, 308];
+
+function downloadUrl(value: string, base?: URL): URL {
+	const url = URL.parse(value, base);
+	if (!url || url.protocol !== 'https:' || url.host !== 's3.taiskeji.com' || url.username || url.password) {
+		throw new SyncError('UNSAFE_DOWNLOAD_URL');
+	}
+	return url;
+}
+
+function suffix(name: string): string | undefined {
+	return /\.([a-z][a-z0-9]*)$/i.exec(name.trim())?.[1].toLowerCase();
+}
+
+function pathSuffix(url: URL) {
+	try {
+		return suffix(decodeURIComponent(url.pathname));
+	} catch {
+		throw new SyncError('UNSAFE_DOWNLOAD_URL');
+	}
+}
+
+export function wordExtension(fileName: string, uploadPath: string): Extension | null {
+	const name = suffix(fileName);
+	const path = pathSuffix(downloadUrl(uploadPath));
+	if ((!name && !path) || (name && path && name !== path)) throw new SyncError('FILE_TYPE_UNKNOWN');
+	const extension = path ?? name;
+	return extension === 'doc' || extension === 'docx' ? extension : null;
+}
+
+async function readFile(response: Response): Promise<Uint8Array> {
+	const length = Number(response.headers.get('Content-Length'));
+	const mime = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+	if (length > MAX_FILE_SIZE || !response.body || /^(text\/html|application\/(json|pdf)|video\/|image\/)/.test(mime ?? '')) {
+		await response.body?.cancel();
+		throw new SyncError(length > MAX_FILE_SIZE ? 'FILE_TOO_LARGE' : 'INVALID_FILE');
+	}
+
+	// The length header may be absent, compressed or inaccurate.
+	let bytes = new Uint8Array(length > 0 ? length : 0);
+	let size = 0;
+	for await (const chunk of response.body) {
+		const end = size + chunk.byteLength;
+		if (end > MAX_FILE_SIZE) throw new SyncError('FILE_TOO_LARGE');
+		if (end > bytes.length) {
+			const larger = new Uint8Array(Math.min(MAX_FILE_SIZE, Math.max(end, bytes.length * 2)));
+			larger.set(bytes);
+			bytes = larger;
+		}
+		bytes.set(chunk, size);
+		size = end;
+	}
+	if (!size) throw new SyncError('INVALID_FILE');
+	return bytes.subarray(0, size);
+}
+
+async function download(uploadPath: string, extension: Extension) {
+	let url = downloadUrl(uploadPath);
+	const signal = AbortSignal.timeout(30_000);
+	for (let redirects = 0; ; redirects++) {
+		const path = pathSuffix(url);
+		if (path && path !== extension) throw new SyncError('FILE_TYPE_UNKNOWN');
+
+		// Always use a fresh GET, without any of the school API session headers.
+		const response = await fetch(url.href, { redirect: 'manual', signal, cache: 'no-store' });
+		if (response.status === 200) return readFile(response);
+		await response.body?.cancel();
+		if (REDIRECTS.includes(response.status)) {
+			const location = response.headers.get('Location');
+			if (!location || redirects >= 2) throw new SyncError('DOWNLOAD_REDIRECT');
+			url = downloadUrl(location, url);
+		} else if (response.status === 408 || response.status === 429 || response.status >= 500) {
+			throw new SyncError('DOWNLOAD_UNAVAILABLE', true);
+		} else {
+			throw new SyncError('DOWNLOAD_REJECTED');
+		}
+	}
+}
+
+export async function storeDocument(bucket: R2Bucket, courseId: number, nodeId: number, material: Material, extension: Extension) {
+	const bytes = await download(material.uploadPath, extension).catch((error) => {
+		throw error instanceof SyncError ? error : new SyncError('DOWNLOAD_NETWORK', true);
+	});
+	const digest = await crypto.subtle.digest('SHA-256', bytes);
+	const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+	const key = `requirements/${courseId}/${nodeId}/${material.id}/${sha256}.${extension}`;
+	try {
+		if (!(await bucket.head(key))) {
+			await bucket.put(key, bytes, { sha256: digest, onlyIf: new Headers({ 'If-None-Match': '*' }) });
+		}
+	} catch {
+		throw new SyncError('R2_WRITE', true);
+	}
+	return { key, sha256, size: bytes.byteLength };
+}
