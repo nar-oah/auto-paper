@@ -58,7 +58,7 @@
     ]
   },
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": ["0 0 * * MON"]
   }
 	/**
 	 * Smart Placement
