@@ -9,8 +9,9 @@ function wrangler(...args) {
 function restBinding() {
 	const { accounts } = wrangler('whoami');
 	const account = process.env.CLOUDFLARE_ACCOUNT_ID ?? (accounts.length === 1 ? accounts[0].id : undefined);
+	if (!account) throw new Error('ACCOUNT_REQUIRED');
 	const { token } = wrangler('auth', 'token');
-	if (!account || !token) throw new Error('AUTH');
+	if (!token) throw new Error('AUTH');
 	return {
 		type: 'fetcher',
 		async fetcher(request) {
@@ -29,15 +30,24 @@ function restBinding() {
 
 async function verify() {
 	const rest = process.argv.includes('--rest');
+	const serve = process.argv.includes('--serve');
 	console.log('Workers AI', rest ? 'REST' : 'Binding');
 	const worker = await unstable_startWorker({
 		config: './wrangler.jsonc',
 		envFiles: [process.env.SCHOOL_VARS ?? '.dev.vars'],
-		dev: { server: { hostname: '127.0.0.1', port: 0 }, watch: false, inspector: false, ...(rest && { remote: false }) },
+		dev: { server: { hostname: '127.0.0.1', port: serve ? 8787 : 0 }, watch: false, inspector: false, ...(rest && { remote: false }) },
 		...(rest && { entrypoint: './scripts/rest-worker.mjs', bindings: { LOCAL_AI: restBinding() } }),
 	});
 	try {
 		await worker.ready;
+		if (serve) {
+			console.log('本地服务已启动', (await worker.url).origin);
+			await new Promise((resolve) => {
+				process.once('SIGINT', resolve);
+				process.once('SIGTERM', resolve);
+			});
+			return true;
+		}
 		const request = async (path, method = 'GET') => {
 			const response = await worker.fetch(new URL(path, await worker.url), { method });
 			const body = await response.json();
@@ -56,7 +66,7 @@ async function verify() {
 			progress = summary;
 			if (status === 'running') continue;
 			const errors = await request('/sync/' + id + '/errors');
-			console.log('错误码', [...new Set(errors.map((item) => item.code))]);
+			console.log('课程与错误码', [...new Set(errors.map(({ courseId, code }) => `${courseId ?? '-'} ${code}`))]);
 			if (status !== 'succeeded') return false;
 			const courses = await request('/courses');
 			console.log('课程数', courses.length, '候选附件数', courses.reduce((sum, c) => sum + c.candidateCount, 0));
@@ -72,6 +82,7 @@ async function verify() {
 try {
 	if (!(await verify())) process.exitCode = 1;
 } catch (error) {
-	console.error('联调未完成，请检查 Wrangler 授权、本地迁移和运行中的批次。', error.exitCode ?? '');
+	const known = ['ACCOUNT_REQUIRED', 'AUTH', 'SYNC_IN_PROGRESS', 'QUEUE_SEND', 'INTERNAL'];
+	console.error('联调未完成，请检查 Wrangler 授权、本地迁移和运行中的批次。', known.includes(error.message) ? error.message : '');
 	process.exitCode = 1;
 }

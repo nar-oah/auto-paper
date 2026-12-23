@@ -176,6 +176,37 @@ describe('course sync worker', () => {
 		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
 	});
 
+	it('stops reading a closed course and continues with the next course', async () => {
+		const s = simulation();
+		s.school.courses = () => result(links(2));
+		s.school.chapters = (id) => result([{ nodeList: [
+			{ id, name: '第一节', tabFile: true },
+			{ id: id + 10, name: '第二节', tabFile: true },
+		] }]);
+		const pages: number[] = [];
+		s.school.page = (node) => {
+			pages.push(node);
+			return node === 1 ? Response.json({ status: false, msg: '课程已结束', result: {} }) : result([]);
+		};
+		await s.start();
+		await s.drain();
+		expect(pages).toEqual([1, 2, 12]);
+		expect(s.run).toHaveBeenCalledTimes(1);
+		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded', succeededCourses: 2, failedCourses: 0 } });
+	});
+
+	it.each([
+		{ status: false, msg: '课程尚未开始' },
+		{ status: true, msg: '课程已结束' },
+	])('keeps unexpected material responses visible', async (body) => {
+		const s = simulation();
+		s.school.page = () => Response.json(body);
+		const id = await s.start();
+		await s.drain();
+		expect(await s.latest()).toMatchObject({ data: { status: 'failed', failedCourses: 1 } });
+		expect(await (await s.request('/sync/' + id + '/errors')).json()).toMatchObject({ data: [{ code: 'INVALID_RESPONSE' }] });
+	});
+
 	it('stops the whole run if AI quota is exhausted during session renewal', async () => {
 		const s = simulation();
 		s.school.courses = () => result(links(2));

@@ -19,7 +19,12 @@ const page = z.object({
 	list: z.array(material),
 	pageInfo: z.object({ pageCount: integer, page: id.optional(), pageSize: integer.optional(), recordsCount: integer.optional() }),
 });
-const envelope = z.object({ msg: z.string().nullish(), redirect: z.string().nullish(), result: z.unknown().optional() });
+const envelope = z.object({
+	status: z.unknown().optional(),
+	msg: z.string().nullish(),
+	redirect: z.string().nullish(),
+	result: z.unknown().optional(),
+});
 const recognition = z.object({
 	choices: z.array(z.object({ message: z.object({ content: z.string().trim() }), finish_reason: z.string().optional() })).min(1),
 });
@@ -31,8 +36,10 @@ export type Session = { token: string; jar: string };
 
 // Workers AI prefixes binding errors with an internal code. Never propagate the upstream body.
 function modelError(error: unknown): SyncError {
+	if (error instanceof SyntaxError) return new SyncError('CAPTCHA_RESPONSE');
 	const message = error instanceof Error ? error.message : '';
-	const code = Number(/^(\d{4}):/.exec(message)?.[1]);
+	const internalCode = error && typeof error === 'object' && 'internalCode' in error ? error.internalCode : undefined;
+	const code = typeof internalCode === 'number' ? internalCode : Number(/^(\d{4}):/.exec(message)?.[1]);
 	if (code === 3036) return new SyncError('CAPTCHA_QUOTA');
 	if (code === 3040) return new SyncError('CAPTCHA_BUSY');
 	if ([5004, 3003, 3006].includes(code)) return new SyncError('CAPTCHA_INPUT');
@@ -154,7 +161,11 @@ export class Platform {
 			const code = await this.captcha();
 			if (!code) continue;
 			const response = await this.request('/user/login.json', { username, password, code, redirect: BASE_URL });
-			const { redirect, msg } = parse(envelope, await json(response));
+			const login = await json(response).catch((error) => {
+				if (!response.ok && error instanceof SyncError && error.code === 'INVALID_RESPONSE') throw new SyncError('LOGIN_UNKNOWN');
+				throw error;
+			});
+			const { redirect, msg } = parse(envelope, login);
 			const token = redirect && URL.parse(redirect, BASE_URL)?.searchParams.get('token');
 			if (response.ok && token) {
 				this.token = token;
@@ -174,8 +185,9 @@ export class Platform {
 		if (!this.token) throw new SyncError('SESSION_EXPIRED');
 		const response = await this.request(path, { platform: 'Android', version: '1.4.8', token: this.token, ...fields });
 		const data = await json(response);
-		const { result, msg } = parse(envelope, data);
+		const { result, msg, status } = parse(envelope, data);
 		if (expired.test(msg ?? '')) throw new SyncError('SESSION_EXPIRED');
+		if (status === false && /课程已(?:经)?结束/.test(msg ?? '')) throw new SyncError('COURSE_ENDED');
 		return parse(schema, result ?? data);
 	}
 

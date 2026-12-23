@@ -153,6 +153,13 @@ describe('school API', () => {
 		}
 	});
 
+	it('reports an HTML login rejection separately from AI errors', async () => {
+		const { platform, http, run } = mockSchool();
+		http.mockResolvedValueOnce(captcha()).mockResolvedValueOnce(new Response('<html>denied</html>', { status: 403 }));
+		await expect(platform.login()).rejects.toMatchObject({ code: 'LOGIN_UNKNOWN', retryable: false });
+		expect(run).toHaveBeenCalledTimes(1);
+	});
+
 	it('detects a missing binding before fetching a challenge', async () => {
 		const { env, http } = mockSchool();
 		await expect(new Platform({ ...env, AI: {} as Ai }).login()).rejects.toMatchObject({ code: 'CAPTCHA_BINDING' });

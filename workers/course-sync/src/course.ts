@@ -94,7 +94,11 @@ export async function processCourse(env: Env, task: Task, lastAttempt: boolean) 
 		done = await scan(env, task, platform, cursor, writes, lastAttempt);
 	} catch (error) {
 		failure = syncError(error);
-		if (failure.code === 'SESSION_EXPIRED' && !cursor.renewed) {
+		if (failure.code === 'COURSE_ENDED') {
+			// The school closes all material nodes together when the course ends.
+			done = true;
+			failure = undefined;
+		} else if (failure.code === 'SESSION_EXPIRED' && !cursor.renewed) {
 			// Refresh before yielding, so other queued courses see the new session.
 			await platform.login();
 			cursor.renewed = true;

@@ -33,17 +33,46 @@ pnpm exec wrangler dev --local --env-file .dev.vars.example --ip 127.0.0.1 --por
 | `FILES` | 私有 R2 存储桶 `auto-paper-files`，保存原件 |
 | `SYNC_QUEUE` | 主队列 `auto-paper-course-sync`，重试耗尽后进入 `auto-paper-course-sync-dlq` |
 | `AI` | Workers AI，只接收验证码图片及识别提示 |
-| `CAPTCHA_MODEL` | `wrangler.jsonc` 的非敏感变量，默认使用 [Llama 4 Scout](https://developers.cloudflare.com/workers-ai/models/llama-4-scout-17b-16e-instruct/) |
+| `CAPTCHA_MODEL` | `wrangler.jsonc` 的非敏感变量，默认使用 [Gemma 4](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)（`@cf/google/gemma-4-26b-a4b-it`） |
 | `STUDENT_ID`、`STUDENT_PASSWORD` | 学校账号与密码，使用 Secrets |
 | `SESSION_KEY` | 高熵随机 Secret，UTF-8 编码至少 32 字节，所有消费者使用同一个值 |
 
-真实联调会访问学校，并可能消耗 Workers AI 额度。模型需在当前 Cloudflare 账户可用，支持多模态 `messages` 中的 PNG data URL，并以 `response` 返回文本。账户权限和识别率需要单独验证。每次登录最多获取三张新图，只接受四位字母或数字。识别耗尽或账号密码错误会结束批次，当前没有人工验证码入口。
+真实联调会访问学校、消耗 Workers AI 额度，并将同步结果写入本地 D1 和 R2。
 
 1. 若没有本地文件，执行 `cp -n .dev.vars.example .dev.vars`。在本地填写三个 Secret。新建本地密钥时可用 `openssl rand -base64 32` 生成，勿提交、粘贴到日志或与其他服务共用。切勿在批次运行期间轮换密钥。
 2. 确认已执行本地 D1 迁移。需要真实 AI 时，让 Wrangler 使用已授权的 Cloudflare 账户，执行 `pnpm exec wrangler dev --ip 127.0.0.1 --port 8787`。检查启动输出中 D1、R2、Queues 均为本地资源。AI 需要[远程绑定支持](https://developers.cloudflare.com/workers/development-testing/bindings-per-env/)，不要使用整个 Worker 的 `--remote` 开发模式。
 3. 按下文手动同步，核对课程数、候选数、错误和下载原件。真实联调与模拟测试分开执行。请勿提交 `.dev.vars`、`.wrangler/`、下载的文件或包含个人数据的调试输出。
 
 修改模型或绑定后，执行 `pnpm exec wrangler types --env-file .dev.vars.example` 更新类型，再运行检查及测试。
+
+### 验证码推理与排查
+
+Worker 把学校返回的原始 PNG 编为 `data:image/png;base64,...`，在同一条 `user` 消息的 `content` 数组中发送文字提示和 `image_url.url`。实测图片为 90×40，无需放大。Gemma 使用 `temperature: 0`、`chat_template_kwargs.enable_thinking: false`、`max_completion_tokens: 16`。从 `choices[0].message.content` 去除首尾空白，只提交四位 ASCII 字母或数字，保留大小写。模型耗时上限为 20 秒。
+
+按 [Workers AI 价格](https://developers.cloudflare.com/workers-ai/platform/pricing/)，免费计划每天共享 10,000 Neurons，UTC 00:00（北京时间 08:00）重置。Gemma 4 每百万输入和输出 token 分别消耗 9,091 和 27,273 Neurons。图片也计入输入，实际用量以控制台为准。[本地远程推理同样计费并受限流约束](https://developers.cloudflare.com/workers-ai/platform/limits/)。一次登录最多读三张图，每次未读出有效文本或学校拒绝验证码后都在同一 CookieJar 中取新图。模型调用、额度、响应结构或凭据错误立即停止批次。
+
+完成本地迁移、填写 `.dev.vars` 并登录 Wrangler 后，可以直接运行以下验证。先停止使用同一份本地存储的开发服务器。每条验证命令会启动本地 Worker、提交一次同步、轮询至终态，并检查本批次课程数和状态。仅 `succeeded` 且课程核对通过时退出码为 0。
+
+```sh
+# 测试实际 AI 绑定
+pnpm run verify:sync
+
+# 仅在需要对照或预览域名不可达时使用同一账户的 Workers AI REST
+pnpm run verify:sync --rest
+```
+
+若绑定超时而 REST 成功，检查本机到 `*.workers.dev` 的 DNS、HTTPS 路由和代理，确保网络配置也覆盖 workerd。Wrangler 能访问 `api.cloudflare.com` 只验证了 API 链路。临时需要手动调用内部接口时，运行 `pnpm run verify:sync --rest --serve`，在 `127.0.0.1:8787` 按下文操作，按 Ctrl+C 停止。此模式不会自动创建批次。
+
+`--rest` 只在本地脚本中启用，通过 Wrangler 当前授权访问 [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/)，仅向模型发送图片和提示。多账户时用 `CLOUDFLARE_ACCOUNT_ID` 指定账户。凭据留在本地 Node 进程内，无需向 Worker 添加 Cloudflare 密钥。生产入口始终使用 [AI 绑定](https://developers.cloudflare.com/workers-ai/configuration/bindings/)，不会自动改走 REST 或重复收费。
+
+| 错误码 | 排查方式 |
+| --- | --- |
+| `CAPTCHA_BINDING`、`CAPTCHA_TIMEOUT`、`CAPTCHA_MODEL` | 分别检查绑定是否存在、请求是否超时、其他推理异常。可按上文对照两条链路。若 Cloudflare 返回符合格式的 reference，日志仅保留该标识和本地错误码 |
+| `CAPTCHA_QUOTA`、`CAPTCHA_BUSY` | [Cloudflare 错误表](https://developers.cloudflare.com/workers-ai/platform/errors/)中 3036 表示当天免费额度用尽，3040 表示暂时无容量。单凭 HTTP 429 无法区分 |
+| `CAPTCHA_ACCESS`、`CAPTCHA_UNAVAILABLE`、`CAPTCHA_INPUT` | 检查账户权限、模型协议和套餐，核实模型 ID 是否可用，再核对 PNG 和输入参数 |
+| `CAPTCHA_RESPONSE` | 模型返回结构异常，核对 `choices[0].message.content` 是否为字符串。REST 外层的 `result` 由本地脚本解包 |
+| `CAPTCHA_UNREADABLE`、`CAPTCHA` | 三次都没读出合规结果，或学校拒绝过验证码且三次内未能登录。核对图片、时效及 Cookie 更新 |
+| `CREDENTIALS`、`LOGIN_UNKNOWN` | 学校拒绝账号密码，或登录未取得有效会话。支持从相对和绝对跳转地址提取 token。不要输出登录正文 |
 
 ## 手动同步和内部接口
 
@@ -88,6 +117,7 @@ const result = await response.json();
 
 - D1 部分唯一索引限制同一时间只有一个运行中的批次。启动时若旧批次两小时没有进展，会将其标为 `SYNC_TIMEOUT` 并清除会话。这项检查由下一次启动触发。
 - 登录与所有学校 API 共用 tough-cookie 会话，POST 使用原生 FormData。通过 SHA-256 将高熵 `SESSION_KEY` 转为 AES-256 密钥，再用 AES-GCM、随机 12 字节 IV 和批次 ID 附加认证数据加密 CookieJar 与 token。每次保存更新密文，结束时清空。队列消息只含任务 UUID 和进度版本。
+- 章节或资料接口明确返回 `status: false` 且提示“课程已结束”时，停止读取该课剩余节点，保留课程并按处理完成计数。没有附件节点的课程也正常完成。其他缺少列表或分页信息的异常仍记录为 `INVALID_RESPONSE`。
 - 课程清单和课程任务在一次 D1 事务中写入，每次最多投递 100 门。主队列保持 `max_batch_size=1`、`max_concurrency=1`。续接先入队再提交新进度，依赖主队列串行消费，请勿独立提高并发。旧版本和已完成任务的重复消息会被忽略。
 - 每次扫描按 28 次操作分配预算，额外预留登录、状态、排队和汇总开销。每个 Word 候选按最多 3 次 GET、2 次 R2 操作和 2 条 SQL 预留预算。大课程保存节点列表、当前节点、页码和页内偏移。页中续接会重读当前页，若学校在同步途中变更分页顺序，可能漏项或重复读取，可再次同步核对。参见 [Workers 限制](https://developers.cloudflare.com/workers/platform/limits/)、[D1 限制](https://developers.cloudflare.com/d1/platform/limits/)及 [Queues 限制](https://developers.cloudflare.com/queues/platform/limits/)。
 - 仅访问 HTTPS 的 `s3.taiskeji.com`，逐跳校验最多两次重定向，不携带学校登录头。单文件限制 16 MiB，下载超时 30 秒。两处均无后缀或后缀冲突时记录 `FILE_TYPE_UNKNOWN` 并跳过。已明确为其他格式的文件直接略过。文件内容不做 Word 结构解析。
