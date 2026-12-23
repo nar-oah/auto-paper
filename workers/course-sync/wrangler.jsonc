@@ -15,11 +15,12 @@
 	},
 	"upload_source_maps": true,
 	"vars": {
-		"CAPTCHA_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct"
+		"CAPTCHA_MODEL": "@cf/google/gemma-4-26b-a4b-it"
 	},
 	"ai": {
-    "binding": "AI"
-  },
+		"binding": "AI",
+		"remote": true
+	},
 	"d1_databases": [
 		{
 			"binding": "DB",
