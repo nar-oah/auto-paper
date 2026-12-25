@@ -69,8 +69,8 @@ function validate(output: unknown, text: string): DocumentAnalysis {
 	const result = documentAnalysis.parse(typeof content === "string" ? JSON.parse(content) : content);
 	if (result.requirement) {
 		const { titles, requirements, submissionLocation, submissionRecipient, submissionTime } = result.requirement;
-		const source = text.replace(/\s/g, "");
-		if (titles.some((title) => !source.includes(title.replace(/\s/g, ""))) ||
+		const source = text.replaceAll(/\s/g, "");
+		if (titles.some((title) => !source.includes(title.replaceAll(/\s/g, ""))) ||
 			!(titles.length || requirements.length || submissionLocation || submissionRecipient || submissionTime)) {
 			throw new AnalysisError("AI_RESPONSE", true);
 		}

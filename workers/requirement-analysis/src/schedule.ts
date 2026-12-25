@@ -12,7 +12,7 @@ type Producer = Pick<Env, "DB" | "ANALYSIS_QUEUE">;
 // Each manual replacement invalidates both pending deliveries and in-flight writes.
 export async function schedule(
 	env: Producer,
-	hashes: string[],
+	hashes: Array<string>,
 	mode: "missing" | "retry" | "force" = "missing",
 ) {
 	const jobs = Array.from(new Set(hashes), (sha256) => ({ sha256, taskId: crypto.randomUUID() }));
@@ -29,7 +29,7 @@ export async function schedule(
 	)
 		.bind(ANALYSIS_VERSION, JSON.stringify(jobs), mode, mode)
 		.all<{ taskId: string }>();
-	if (results.length === 0) return 0;
+	if (results.length === 0) {return 0;}
 	try {
 		await env.ANALYSIS_QUEUE.sendBatch(results.map((body) => ({ body })));
 	} catch {
