@@ -1,7 +1,8 @@
 import { render } from 'svelte/server';
-import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { load } from './+page.server';
 import type { PageServerLoadEvent } from './$types';
+import Page from './+page.svelte';
 import CourseCard from './CourseCard.svelte';
 
 // The SvelteKit adapter reads its platform proxy when cloudflare:workers is imported.
@@ -14,6 +15,7 @@ const { sync, analysis } = vi.hoisted(() => {
 	return { sync, analysis };
 });
 afterAll(() => vi.unstubAllGlobals());
+afterEach(() => vi.restoreAllMocks());
 
 const requirement = {
 	titles: ['中文论文题目一', '中文论文题目二'],
@@ -150,9 +152,96 @@ it.each([
 });
 
 it('keeps downloads available when the analysis service fails', async () => {
+	const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 	analysis.mockRejectedValue(new Error('unavailable'));
 	const html = await renderCard();
 	expect(html).toContain('分析结果加载失败');
+	expect(log).toHaveBeenCalledWith(
+		'REQUIREMENT_ANALYSIS request failed',
+		expect.objectContaining({ path: '/analyses', code: 'FETCH_FAILED' })
+	);
 	expect(html).toContain('/courses/1/materials/2/3/file');
-	expect(html).not.toContain('未发现论文要求');
+	expect(html).not.toContain('已分析，未发现论文要求');
+	expect(html).toMatch(/<button[^>]*name="target"[^>]* disabled[ =>]/);
 });
+
+it.each([
+	['unanalyzed', true, false],
+	['failed', true, false],
+	['queued', false, true],
+	['running', false, true],
+	['succeeded', true, false]
+])(
+	'renders both actions and the correct refresh state for %s',
+	async (status, enabled, pending) => {
+		analysis.mockResolvedValue(ok([found, { ...found, materialId: 4, status, requirement: null }]));
+		const data = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
+		const { body } = await render(Page, { props: { data, params: {}, form: null } });
+		expect(body).toContain('action="?/reanalyze"');
+		expect(body).toContain('重新分析全部课程');
+		expect(body).toContain('重新分析</button>');
+		const buttons = body.match(/<button[^>]+name="target"[^>]*>/g);
+		expect(buttons).toHaveLength(2);
+		expect(buttons?.[0]).toContain('value="all"');
+		expect(buttons?.[1]).toContain('value="1"');
+		expect(buttons?.map((button) => !/ disabled[ =>]/.test(button))).toEqual([enabled, enabled]);
+		expect(body.includes('结果将自动刷新')).toBe(pending);
+	}
+);
+
+it('shows partial submission feedback on the selected course and blocks overlapping actions', async () => {
+	analysis.mockResolvedValue(ok([{ ...found, status: 'failed', requirement: null }]));
+	const { courses } = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
+	if (!courses?.length) throw new Error('Missing course');
+	const props = { course: courses[0], index: 0 };
+	const pending = await render(CourseCard, { props: { ...props, submitting: '1', busy: true } });
+	expect(pending.body).toContain('正在提交…');
+	expect(pending.body).toMatch(/<button[^>]*name="target"[^>]* disabled[ =>]/);
+	const feedback = { target: '1', queued: 1, error: '提交未完成' };
+	const result = await render(CourseCard, { props: { ...props, feedback } });
+	expect(result.body).toContain('已提交 1 个分析任务');
+	expect(result.body).toContain(feedback.error);
+});
+
+it('skips successful extractions and isolates a malformed result without disabling downloads', async () => {
+	analysis.mockResolvedValue(
+		ok([
+			found,
+			{ ...found, materialId: 4, status: 'unavailable', error: 'INVALID_RESULT', requirement: null }
+		])
+	);
+	const data = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
+	const { body } = await render(Page, { props: { data, params: {}, form: null } });
+	expect(body).toContain(requirement.titles[0]);
+	expect(body).toContain('分析结果格式异常');
+	expect(body).toContain('/courses/1/materials/2/4/file');
+	expect(body).not.toContain('已分析，未发现论文要求');
+	expect(body.match(/<button[^>]*name="target"[^>]* disabled[ =>]/g)).toHaveLength(2);
+});
+
+it.each([
+	[503, 'ANALYSIS_SCHEMA_MISSING', '完成数据库迁移'],
+	[500, 'INTERNAL_ERROR', '请稍后刷新重试'],
+	[502, 'INVALID_JSON', '数据格式异常']
+])(
+	'logs %s %s and explains the failure without exposing upstream data',
+	async (status, code, message) => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const payload =
+			code === 'INVALID_JSON'
+				? 'private'
+				: JSON.stringify({ ok: false, error: { code, message: 'private' } });
+		analysis.mockResolvedValue(new Response(payload, { status }));
+		const data = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
+		const { body } = await render(Page, { props: { data, params: {}, form: null } });
+		expect(body).toContain(message);
+		expect(body).toContain('/courses/1/materials/2/3/file');
+		expect(body).not.toContain('private');
+		expect(body).not.toContain(code);
+		expect(log).toHaveBeenCalledWith(
+			'REQUIREMENT_ANALYSIS request failed',
+			expect.objectContaining({ path: '/analyses', code, status })
+		);
+		expect(JSON.stringify(log.mock.calls)).not.toContain('private');
+	}
+);

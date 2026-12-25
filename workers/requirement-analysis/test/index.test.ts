@@ -3,11 +3,13 @@ import { createExecutionContext, createMessageBatch, getQueueResult } from "clou
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import worker from "../src/index";
-import { ANALYSIS_VERSION } from "../src/schedule";
+import { ANALYSIS_VERSION, schedule as publish } from "../src/schedule";
 import { doc, docx } from "./fixtures/word";
 
 const queue = "auto-paper-requirement-analysis";
 const reanalyze = "/courses/1/materials/2/3/reanalyze";
+const bulk = "/analyses/reanalyze";
+const course = bulk + "?courseId=1";
 const requirement = {
 	titles: ["《社区治理——以东街为例》", "东街与西街的比较"],
 	requirements: ["任选 1 题", "3,000–5,000 字，查重率≤15%。", "参考文献至少 8 篇。"],
@@ -28,18 +30,27 @@ beforeEach(async () => {
 	]);
 });
 
-async function material(bytes = docx, id = 3) {
+async function material(bytes = docx, id = 3, courseId = 1) {
 	const hash = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
-	const key = `requirements/1/2/${id}/${hash}.${bytes === doc ? "doc" : "docx"}`;
+	const key = `requirements/${courseId}/2/${id}/${hash}.${bytes === doc ? "doc" : "docx"}`;
 	await env.FILES.put(key, bytes);
 	await env.DB.prepare(
 		`INSERT OR REPLACE INTO materials (course_id, node_id, node_name, id, name, file_name, upload_path,
 			extension, r2_key, sha256, status, last_run_id)
-		 VALUES (1, 2, '资料', ?, '课件', '要求', 'private', ?, ?, ?, 'downloaded', 'run')`,
+		 VALUES (?, 2, '资料', ?, '课件', '要求', 'private', ?, ?, ?, 'downloaded', 'run')`,
 	)
-		.bind(id, bytes === doc ? "doc" : "docx", key, hash)
+		.bind(courseId, id, bytes === doc ? "doc" : "docx", key, hash)
 		.run();
 	return { key, hash };
+}
+
+async function materials(count: number) {
+	await env.DB.prepare(`INSERT INTO materials (course_id, node_id, node_name, id, name, file_name, upload_path,
+		extension, r2_key, sha256, status, last_run_id)
+		SELECT 1, 2, '资料', value, '课件', '文件', 'private', 'doc', 'file', printf('%064x',value), 'downloaded', 'run'
+		FROM json_each(?)`)
+		.bind(JSON.stringify(Array.from({ length: count }, (_, i) => i + 1)))
+		.run();
 }
 
 function simulation() {
@@ -75,7 +86,7 @@ function simulation() {
 		const { retryMessages } = await getQueueResult(batch, createExecutionContext());
 		return retryMessages.map(() => retry.mock.calls[0][0]?.delaySeconds);
 	}
-	return { sendBatch, run, pending, request, schedule, list, deliver };
+	return { bindings, sendBatch, run, pending, request, schedule, list, deliver };
 }
 
 it("exposes the internal binding, validates IDs, cursors and methods, and skips missing files", async () => {
@@ -90,6 +101,104 @@ it("exposes the internal binding, validates IDs, cursors and methods, and skips 
 	expect((await s.request(reanalyze.replace("/1/", "/0/"))).status).toBe(400);
 	expect((await s.request(reanalyze)).status).toBe(404);
 	expect(s.pending).toHaveLength(0);
+});
+
+it("rejects invalid or ambiguous manual scopes and cursors without submitting all courses", async () => {
+	await material();
+	const s = simulation();
+	const cursor = "a".repeat(64);
+	expect((await s.request(bulk, "GET")).status).toBe(405);
+	for (const query of [
+		"courseId=",
+		"courseId=0",
+		"course=1",
+		"courseId=01",
+		"courseId=9007199254740992",
+		"courseId=1&courseId=2",
+		"after=bad",
+		`after=${cursor}&after=${cursor}`,
+	]) {
+		expect((await s.request(`${bulk}?${query}`)).status).toBe(400);
+	}
+	expect(s.sendBatch).not.toHaveBeenCalled();
+});
+
+it("submits only missing, failed and explicitly negative results across concurrent manual requests", async () => {
+	await materials(6);
+	const existing = [
+		["failed", null],
+		["succeeded", JSON.stringify({ requirement: null })],
+		["succeeded", JSON.stringify({ requirement })],
+		["queued", null],
+		["running", null],
+	];
+	await env.DB.batch(
+		existing.map(([status, result], index) =>
+			env.DB.prepare(`INSERT INTO document_analyses (sha256, version, task_id, status, result, updated_at)
+				SELECT sha256, ?, ?, ?, ?, datetime('now', '-25 hours') FROM materials WHERE id = ?`).bind(
+				ANALYSIS_VERSION,
+				crypto.randomUUID(),
+				status,
+				result,
+				index + 2,
+			),
+		),
+	);
+	const a = simulation();
+	const b = simulation();
+	const counts = await Promise.all([a.schedule(course), b.schedule(bulk)]);
+	expect(counts.map(({ queued }) => queued).sort((x, y) => x - y)).toEqual([0, 3]);
+	expect([...a.pending, ...b.pending]).toHaveLength(3);
+	expect(await a.list()).toMatchObject([
+		{ status: "queued" },
+		{ status: "queued", error: null },
+		{ status: "queued", requirement: null },
+		{ status: "succeeded", requirement },
+		{ status: "queued" },
+		{ status: "running" },
+	]);
+});
+
+it("scopes manual analysis to the selected course and shares tasks for identical contents", async () => {
+	await env.DB.prepare(
+		"INSERT INTO courses (id, name, last_run_id) VALUES (2, '其他课程', 'run')",
+	).run();
+	await material();
+	await material(docx, 4);
+	await material(docx, 3, 2);
+	await material(doc, 4, 2);
+	const s = simulation();
+	expect(await s.schedule(bulk + "?courseId=3")).toEqual({ queued: 0, nextCursor: null });
+	expect(await s.schedule(course)).toEqual({ queued: 1, nextCursor: null });
+	expect(await s.list()).toMatchObject([
+		{ courseId: 1, status: "queued" },
+		{ courseId: 1, status: "queued" },
+		{ courseId: 2, status: "queued" },
+		{ courseId: 2, status: "unanalyzed" },
+	]);
+	expect((await s.schedule(bulk)).queued).toBe(1);
+	expect(s.pending).toHaveLength(2);
+});
+
+it("protects an unpublished manual reservation from another Worker and course sync", async () => {
+	const { hash } = await material();
+	const first = simulation();
+	const other = simulation();
+	const counts: Array<number> = [];
+	first.sendBatch.mockImplementationOnce(async ([message]) => {
+		first.pending.push(message.body);
+		const [all, sync] = await Promise.all([
+			other.schedule(bulk),
+			publish(other.bindings, { source: "sync", hashes: [hash] }),
+		]);
+		counts.push(all.queued, sync);
+	});
+	expect((await first.schedule(course)).queued).toBe(1);
+	expect(counts).toEqual([0, 0]);
+	expect(other.sendBatch).not.toHaveBeenCalled();
+	expect(await env.DB.prepare("SELECT task_id AS taskId FROM document_analyses").first()).toEqual(
+		first.pending[0],
+	);
 });
 
 it("shares a single validated result across identical attachments and ignores duplicates and late DLQ", async () => {
@@ -175,15 +284,19 @@ it("drops obsolete hashes and never attaches a previous version or catalog to th
 	expect(s.run).not.toHaveBeenCalled();
 	expect(await s.list()).toMatchObject([{ sha256: hash, status: "unanalyzed", requirement: null }]);
 	expect((await s.schedule()).queued).toBe(1);
+	await material(doc, 4);
 	await env.DB.prepare("UPDATE materials SET status = 'failed'").run();
 	expect(await s.list()).toEqual([]);
+	expect((await s.schedule(course)).queued).toBe(0);
 	expect((await s.request(reanalyze)).status).toBe(404);
+	expect((await s.schedule(bulk)).queued).toBe(0);
 	await env.DB.prepare("UPDATE materials SET status = 'downloaded'").run();
 	await env.DB.prepare(
 		"INSERT INTO sync_runs (id, status, catalog_ready) VALUES ('new', 'running', 1)",
 	).run();
 	expect(await s.list()).toEqual([]);
 	expect((await s.schedule()).queued).toBe(0);
+	expect((await s.schedule(bulk)).queued).toBe(0);
 	expect(await s.deliver()).toEqual([]);
 	expect(s.run).not.toHaveBeenCalled();
 });
@@ -272,23 +385,23 @@ it("recovers publication failures and abandoned jobs, and handles malformed mess
 	expect(s.run).not.toHaveBeenCalled();
 });
 
-it("paginates the backfill by distinct hash within the queue batch limit", async () => {
-	await env.DB.prepare(`INSERT INTO materials (course_id, node_id, node_name, id, name, file_name, upload_path,
-		extension, r2_key, sha256, status, last_run_id)
-		SELECT 1, 2, '资料', value, '课件', '文件', 'private', 'doc', 'file', printf('%064x',value), 'downloaded', 'run'
-		FROM json_each(?)`)
-		.bind(JSON.stringify(Array.from({ length: 101 }, (_, i) => i + 1)))
-		.run();
-	const s = simulation();
-	const first = await s.schedule();
-	expect(first.queued).toBe(100);
-	expect(first.nextCursor).toBe("64".padStart(64, "0"));
-	expect(await s.schedule(`/analyses/backfill?after=${first.nextCursor}`)).toEqual({
-		queued: 1,
-		nextCursor: null,
-	});
-	expect(s.pending).toHaveLength(101);
-});
+it.each(["/analyses/backfill", bulk, course])(
+	"paginates %s by distinct hash within the queue batch limit",
+	async (path) => {
+		await materials(101);
+		const s = simulation();
+		const first = await s.schedule(path);
+		expect(first.queued).toBe(100);
+		expect(first.nextCursor).toBe("64".padStart(64, "0"));
+		expect(
+			await s.schedule(`${path}${path.includes("?") ? "&" : "?"}after=${first.nextCursor}`),
+		).toEqual({
+			queued: 1,
+			nextCursor: null,
+		});
+		expect(s.pending).toHaveLength(101);
+	},
+);
 
 it("resumes a producer interrupted between its D1 reservation and Queue send", async () => {
 	const { hash } = await material();
@@ -318,4 +431,82 @@ it("manually replaces only the hash of the material currently at the requested I
 		{ materialId: 3, status: "queued", requirement: null },
 		{ materialId: 4, status: "succeeded", requirement },
 	]);
+});
+
+it("rechecks the course and the selected task ID when a page becomes stale", async () => {
+	const { hash } = await material();
+	const s = simulation();
+	const stale = {
+		source: "reanalyze" as const,
+		courseId: 1,
+		files: [{ sha256: hash, previousTaskId: null }],
+	};
+	await env.DB.prepare(
+		"INSERT INTO courses (id, name, last_run_id) VALUES (2, '其他课程', 'run')",
+	).run();
+	await material(docx, 3, 2);
+	await env.DB.prepare("DELETE FROM materials WHERE course_id = 1").run();
+	expect(await publish(s.bindings, stale)).toBe(0);
+	await material();
+	await s.schedule(course);
+	s.run.mockResolvedValueOnce({ response: { requirement: null } });
+	await s.deliver();
+	// A faster caller already submitted the same file and got another negative result.
+	expect(await publish(s.bindings, stale)).toBe(0);
+	expect(s.sendBatch).toHaveBeenCalledTimes(1);
+	expect((await s.schedule(course)).queued).toBe(1);
+});
+
+it("isolates invalid stored results without treating missing fields as explicit negatives", async () => {
+	using log = vi.spyOn(console, "error").mockImplementation(() => {});
+	await materials(3);
+	await env.DB.batch(
+		[{ requirement }, { unrelated: "private" }, { requirement: null, legacy: "private" }].map(
+			(result, index) =>
+				env.DB.prepare(`INSERT INTO document_analyses (sha256, version, task_id, status, result)
+					SELECT sha256, ?, ?, 'succeeded', ? FROM materials WHERE id = ?`).bind(
+					ANALYSIS_VERSION,
+					crypto.randomUUID(),
+					JSON.stringify(result),
+					index + 1,
+				),
+		),
+	);
+	const s = simulation();
+	const rows = await s.list();
+	expect(rows).toMatchObject([
+		{ status: "succeeded", requirement },
+		{ status: "unavailable", error: "INVALID_RESULT", requirement: null },
+		{ status: "unavailable", error: "INVALID_RESULT", requirement: null },
+	]);
+	expect(log).toHaveBeenCalledWith("Invalid analysis result", {
+		courseId: 1,
+		nodeId: 2,
+		materialId: 2,
+	});
+	expect(JSON.stringify([rows, log.mock.calls])).not.toContain("private");
+	expect((await s.schedule(bulk)).queued).toBe(0);
+});
+
+it("identifies the missing D1 migration on both reads and submissions without returning SQL", async () => {
+	using log = vi.spyOn(console, "error").mockImplementation(() => {});
+	await env.DB.prepare("DROP TABLE document_analyses").run();
+	const s = simulation();
+	for (const response of [await s.request("/analyses", "GET"), await s.request(course)]) {
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({
+			ok: false,
+			error: { code: "ANALYSIS_SCHEMA_MISSING" },
+		});
+	}
+	expect(log).toHaveBeenCalledWith(
+		"Analysis request failed",
+		expect.objectContaining({
+			method: "GET",
+			pathname: "/analyses",
+			code: "ANALYSIS_SCHEMA_MISSING",
+			migration: "0002_requirement_analysis.sql",
+		}),
+	);
+	expect(s.sendBatch).not.toHaveBeenCalled();
 });

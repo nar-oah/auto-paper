@@ -1,5 +1,8 @@
 import { env } from 'cloudflare:workers';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
+import { loadAnalyses, needsAnalysis, reanalyze } from './analysis.server';
+
+export const actions = { reanalyze } satisfies Actions;
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code: string } };
 
@@ -15,24 +18,6 @@ type Course = {
 	updatedAt: string;
 	syncStatus: 'queued' | 'running' | 'succeeded' | 'failed' | null;
 	candidateCount: number;
-};
-
-export type PaperRequirement = {
-	titles: string[];
-	requirements: string[];
-	submissionLocation: string | null;
-	submissionRecipient: string | null;
-	submissionTime: string | null;
-};
-
-type Analysis = {
-	courseId: number;
-	nodeId: number;
-	materialId: number;
-	sha256: string;
-	status: 'unanalyzed' | 'queued' | 'running' | 'succeeded' | 'failed';
-	error: string | null;
-	requirement: PaperRequirement | null;
 };
 
 type Material = {
@@ -81,16 +66,7 @@ async function latestSync() {
 	return { status: run.status, time: formatTime(run.finishedAt ?? run.startedAt) };
 }
 
-async function loadAnalyses() {
-	const response = await env.REQUIREMENT_ANALYSIS.fetch('https://requirement-analysis/analyses');
-	const result = await response.json<Result<Analysis[]>>();
-	if (!response.ok || !result.ok || !Array.isArray(result.data)) return null;
-	return new Map(
-		result.data.map((row) => [`${row.courseId}:${row.nodeId}:${row.materialId}:${row.sha256}`, row])
-	);
-}
-
-type Analyses = Awaited<ReturnType<typeof loadAnalyses>>;
+type Analyses = Awaited<ReturnType<typeof loadAnalyses>>['byFile'];
 
 async function materials(course: Course, analyses: Analyses) {
 	if (course.candidateCount === 0) return [];
@@ -109,6 +85,7 @@ async function materials(course: Course, analyses: Analyses) {
 				downloaded,
 				analysisStatus:
 					analyses === null ? ('unavailable' as const) : (result?.status ?? 'unanalyzed'),
+				invalidResult: result?.status === 'unavailable' && result.error === 'INVALID_RESULT',
 				quotaExceeded: result?.status === 'failed' && result.error === 'AI_QUOTA',
 				requirement: result?.status === 'succeeded' ? result.requirement : null
 			};
@@ -125,16 +102,24 @@ async function loadCourse(course: Course, analyses: Analyses) {
 		syncStatus: course.syncStatus ?? 'queued',
 		candidateCount: course.candidateCount,
 		materials: files,
+		canAnalyze:
+			files?.some(
+				(file) => file.downloaded && needsAnalysis(file.analysisStatus, file.requirement)
+			) ?? false,
+		analyzing:
+			files?.some(
+				(file) => file.analysisStatus === 'queued' || file.analysisStatus === 'running'
+			) ?? false,
 		requirementCount: files?.filter((file) => file.requirement).length ?? 0
 	};
 }
 
 async function loadCourses() {
-	const [courses, analyses] = await Promise.all([
+	const [courses, { byFile, error }] = await Promise.all([
 		get<Course[]>('/courses'),
-		loadAnalyses().catch(() => null)
+		loadAnalyses()
 	]);
-	if (!Array.isArray(courses)) return null;
+	if (!Array.isArray(courses)) return { courses: null, analysisError: error };
 
 	// Keep the number of simultaneous binding requests bounded for large catalogs.
 	const results = [];
@@ -142,18 +127,18 @@ async function loadCourses() {
 	for (let i = 0; i < courses.length; i += batchSize) {
 		results.push(
 			...(await Promise.all(
-				courses.slice(i, i + batchSize).map((course) => loadCourse(course, analyses))
+				courses.slice(i, i + batchSize).map((course) => loadCourse(course, byFile))
 			))
 		);
 	}
-	return results;
+	return { courses: results, analysisError: error };
 }
 
 export const load = (async ({ setHeaders }) => {
 	setHeaders({ 'Cache-Control': 'private, no-store' });
-	const [courses, latest] = await Promise.all([
-		loadCourses().catch(() => null),
+	const [catalog, latest] = await Promise.all([
+		loadCourses().catch(() => ({ courses: null, analysisError: null })),
 		latestSync().catch(() => null)
 	]);
-	return { courses, latest };
+	return { ...catalog, latest };
 }) satisfies PageServerLoad;

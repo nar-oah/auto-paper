@@ -1,15 +1,47 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import campus from '#lib/assets/campus.svg';
 	import logo from '#lib/assets/favicon.svg';
-	import type { PageProps } from './$types';
+	import type { ActionData, PageProps, SubmitFunction } from './$types';
+	import AnalysisFeedback from './AnalysisFeedback.svelte';
 	import CourseCard from './CourseCard.svelte';
 	import SyncStatus from './SyncStatus.svelte';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	let refreshing = $state(false);
+	let submitting = $state<string | null>(null);
+	let networkError = $state<ActionData>(null);
+	let feedback = $derived(submitting ? null : (networkError ?? form));
+	let busy = $derived(refreshing || submitting !== null);
+	let analyzing = $derived(data.courses?.some((course) => course.analyzing));
+	let visibilityState = $state<DocumentVisibilityState>();
+
+	const submit: SubmitFunction = ({ formData, cancel }) => {
+		const target = formData.get('target');
+		if (busy || typeof target !== 'string') return cancel();
+		submitting = target;
+		networkError = null;
+		return async ({ result, update }) => {
+			try {
+				if (result.type === 'error') {
+					networkError = { target, queued: 0, error: '无法确认提交结果，请刷新后重试。' };
+					return;
+				}
+				await update({ refreshAll: true });
+			} finally {
+				submitting = null;
+			}
+		};
+	};
+
+	function enhanceAnalysis(element: HTMLFormElement) {
+		const action = enhance(element, submit);
+		return () => action.destroy();
+	}
 
 	async function refresh() {
+		if (busy) return;
 		refreshing = true;
 		try {
 			await refreshAll();
@@ -17,7 +49,15 @@
 			refreshing = false;
 		}
 	}
+
+	$effect(() => {
+		if (!analyzing || busy || visibilityState !== 'visible') return;
+		const timer = setTimeout(() => void refresh(), 5000);
+		return () => clearTimeout(timer);
+	});
 </script>
+
+<svelte:document bind:visibilityState />
 
 <svelte:head>
 	<title>我的课程 · Auto Paper</title>
@@ -25,15 +65,35 @@
 
 <div class="min-h-screen bg-[#f5f8fd] text-[#192641]">
 	<header class="border-b border-[#e2e9f5] bg-white">
-		<div class="mx-auto h-16 max-w-[1264px] flex items-center justify-between px-4 sm:h-18 sm:px-8">
-			<div class="flex items-center gap-2 text-xl font-bold tracking-tight">
+		<div
+			class="mx-auto min-h-16 max-w-[1264px] flex flex-wrap items-center gap-3 px-4 py-3 sm:min-h-18 sm:px-8"
+		>
+			<div class="mr-auto flex items-center gap-2 text-xl font-bold tracking-tight">
 				<img src={logo} alt="" width="36" height="36" />
 				Auto Paper
 			</div>
+			<form
+				id="reanalyze"
+				method="POST"
+				action="?/reanalyze"
+				{@attach enhanceAnalysis}
+				class="order-last w-full sm:order-none sm:w-auto"
+			>
+				<button
+					type="submit"
+					name="target"
+					value="all"
+					disabled={busy || !data.courses?.some((course) => course.canAnalyze)}
+					title="只处理尚未分析、分析失败或未发现论文要求的文档"
+					class="w-full cursor-pointer rounded-lg bg-blue-600 px-3.5 py-2 text-sm text-white font-medium leading-5 shadow-sm transition-colors hover:bg-blue-700 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
+				>
+					{submitting === 'all' ? '正在提交…' : '重新分析全部课程'}
+				</button>
+			</form>
 			<button
 				type="button"
 				onclick={refresh}
-				disabled={refreshing}
+				disabled={busy}
 				class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-700 font-medium leading-5 shadow-sm transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-blue-600 disabled:cursor-wait disabled:opacity-70"
 			>
 				<svg
@@ -60,7 +120,7 @@
 	<main class="bg-[linear-gradient(180deg,#eaf2ff,transparent_320px)]">
 		<div class="mx-auto max-w-[1264px] px-4 pb-12 sm:px-8">
 			<div class="relative flex items-center justify-between py-8 sm:min-h-42 sm:py-10">
-				<div>
+				<div class="md:max-w-[55%]">
 					<div class="flex items-center gap-3">
 						<h1 class="m-0 text-[28px] font-bold leading-tight sm:text-[32px]">我的课程</h1>
 						{#if data.courses}
@@ -82,6 +142,17 @@
 							最近同步状态加载失败
 						{/if}
 					</div>
+					<div aria-live="polite" class="text-sm leading-6">
+						{#if feedback && (feedback.target === 'all' || !data.courses?.some((course) => String(course.id) === feedback.target))}
+							<AnalysisFeedback {feedback} />
+						{/if}
+						{#if data.analysisError}
+							<div class="text-red-700">{data.analysisError}</div>
+						{/if}
+						{#if analyzing}
+							<span class="text-blue-700">正在分析文档，结果将自动刷新。</span>
+						{/if}
+					</div>
 				</div>
 				<img
 					src={campus}
@@ -93,7 +164,7 @@
 			{#if data.courses && data.courses.length}
 				<div class="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
 					{#each data.courses as course, index (course.id)}
-						<CourseCard {course} {index} />
+						<CourseCard {course} {index} {busy} {submitting} {feedback} />
 					{/each}
 				</div>
 			{:else}
@@ -157,7 +228,7 @@
 		border-width: 0;
 		border-style: solid;
 	}
-	button {
+	:global(button) {
 		font-family: inherit;
 	}
 </style>

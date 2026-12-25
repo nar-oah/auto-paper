@@ -44,11 +44,13 @@ pnpm --dir workers/requirement-analysis run dev -- --host 127.0.0.1 --port 8791
 
 ## 内部接口
 
-以下命令用于已启动的本地服务。线上由可信 Worker 执行 `env.REQUIREMENT_ANALYSIS.fetch("https://requirement-analysis/analyses")` 等同路径请求。浏览器没有管理入口。
+以下命令用于已启动的本地服务。线上由可信 Worker 执行 `env.REQUIREMENT_ANALYSIS.fetch("https://requirement-analysis/analyses")` 等同路径请求。浏览器通过课程页表单提交范围，由 Web 服务端调用批量接口。
 
 ```sh
 base=http://127.0.0.1:8791
 curl -sS "$base/analyses"
+curl -sS -X POST "$base/analyses/reanalyze?courseId=1"
+curl -sS -X POST "$base/analyses/reanalyze"
 curl -sS -X POST "$base/analyses/backfill"
 curl -sS -X POST "$base/analyses/retry"
 curl -sS -X POST "$base/courses/1/materials/2/3/reanalyze"
@@ -57,17 +59,18 @@ curl -sS -X POST "$base/courses/1/materials/2/3/reanalyze"
 | 请求                                                              | 语义                                                                                                                                                                   |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /analyses`                                                   | 当前目录中已下载的附件，按课程、节点、附件 ID 排序。每项包含 `courseId`、`nodeId`、`materialId`、`sha256`、`status`、`attempts`、`error`、`updatedAt` 和 `requirement` |
+| `POST /analyses/reanalyze`                                        | 手动提交当前目录中尚未分析、分析失败或成功但 `requirement` 为 null 的文档。可传 `?courseId=1` 限定课程。跳过已提取要求及所有排队中、执行中的任务                       |
 | `POST /analyses/backfill`                                         | 补齐当前版本缺失、投递失败或超时的任务。跳过成功结果，包括已判定没有要求的文档                                                                                         |
 | `POST /analyses/retry`                                            | 批量重新投递当前版本的失败任务。额度恢复、对象修复后使用                                                                                                               |
 | `POST /courses/:courseId/materials/:nodeId/:materialId/reanalyze` | 强制重新分析当前已下载的指定附件。立即替换任务 ID 和旧结果，同内容的其他附件共享新状态                                                                                 |
 
-POST 无需请求体。批量接口每页最多投递 100 个不同的哈希。202 响应中 `data.queued` 是实际投递数，若 `data.nextCursor` 非空，在同一路径后附加 `?after=<nextCursor>` 继续，直至返回 null。单份重分析只返回投递数。成功响应为 `{ "ok": true, "data": ... }`。失败响应为 `{ "ok": false, "error": { "code": "..." } }`，400 表示参数错误，404 表示资源不存在，405 表示方法错误，503 表示队列投递失败，500 表示内部异常。
+POST 无需请求体。批量接口每页最多投递 100 个不同的哈希。202 响应中 `data.queued` 是实际投递数，若 `data.nextCursor` 非空，保留原课程范围并传入 `after=<nextCursor>` 继续，直至返回 null。即使当前页因并发提交而投递 0 条，也应按游标继续。单份重分析只返回投递数。成功响应为 `{ "ok": true, "data": ... }`。失败响应为 `{ "ok": false, "error": { "code": "..." } }`，400 表示参数错误，404 表示资源不存在，405 表示方法错误，503 表示队列投递失败（`QUEUE_SEND`）或分析表缺失（`ANALYSIS_SCHEMA_MISSING`），500 表示其他内部异常。
 
 ## 数据与幂等性
 
 [分析表](../course-sync/migrations/0002_requirement_analysis.sql)以 `(sha256, version)` 为主键。每次同步在原件和附件元数据写入后尝试创建任务。相同版本和内容只保留一份分析，文件名相同但内容变化时，新哈希不会命中旧结果。模型、提示词或提取规则改变且需要全量重算时，递增 [ANALYSIS_VERSION](src/schedule.ts)，先更新消费者，再更新生产者，最后补齐新版本。仅更换模型绑定不会自动清除缓存。
 
-队列正文只有 `{ "taskId": "<UUID>" }`。D1 条件写入先登记任务，再发送消息并记录发布确认。同步重试可以立即恢复未确认的投递，补充分析会给并发发布留出 1 分钟。已排队或执行中超过 24 小时无进展的任务可通过补充分析或后续同步恢复。消费者检查目录、哈希、版本与尝试次数，重新计算 R2 字节的 SHA-256。重分析会更换 UUID，旧消息、旧死信和迟到的推理结果无法修改新任务。D1 不存原始文档文本或模型原始响应，错误只对外提供本地错误码。
+队列正文只有 `{ "taskId": "<UUID>" }`。批量接口按不同的 SHA-256 分页。D1 在一次条件写入内复核当前目录、课程范围、任务 ID 和可重试状态，只发送写入返回的任务。即使其他实例先完成一次重试，旧页面也不能再次替换新任务。同步和补充分析可立即重试明确投递失败的任务，对尚未确认发布的任务则先等待 1 分钟，避免覆盖其他生产者刚登记的任务。已排队或执行中超过 24 小时无进展的任务可通过补充分析或后续同步恢复。消费者检查目录、哈希、版本与尝试次数，重新计算 R2 字节的 SHA-256。重分析会更换 UUID，旧消息、旧死信和迟到的推理结果无法修改新任务。D1 不存原始文档文本或模型原始响应，错误只对外提供本地错误码。
 
 | 状态                | 含义                                                                       |
 | ------------------- | -------------------------------------------------------------------------- |
@@ -75,6 +78,7 @@ POST 无需请求体。批量接口每页最多投递 100 个不同的哈希。2
 | `queued`、`running` | 等待消费或退避重试、正在处理                                               |
 | `succeeded`         | 解析、模型调用和 Zod 校验完成。此时 `requirement: null` 才表示没有论文要求 |
 | `failed`            | 确定性失败或已进入死信处理，尚无可用结论                                   |
+| `unavailable`       | 仅用于读取响应，单条存储结果未通过校验（`INVALID_RESULT`），不影响其他附件 |
 
 模型接收完整提取文本，温度为 0，关闭思考输出。按原文保留备选题目，允许自拟写入 `requirements`，保留内容、选题规则、论文结构、数量、限制和提交方式，忽略排版。未给出的信息使用空数组或 null。Zod 校验所有字段，核对题目来自原文，并检查明确的字数范围、参考文献篇数和查重率等数字是否保留。拒绝截断、拒答、空结果对象及非法 JSON。模型仍可能漏读或误判，页面保留原件供核对。
 
@@ -92,6 +96,7 @@ POST 无需请求体。批量接口每页最多投递 100 个不同的哈希。2
 
 ## 失败处理和免费计划
 
+- `ANALYSIS_SCHEMA_MISSING` 表示当前绑定的 D1 缺少 `document_analyses` 表。核对两个 Worker 的 D1 绑定与目标环境中的 `0002_requirement_analysis.sql` 迁移记录。服务端仅记录路径、错误码及迁移名等诊断信息，单条解析异常按课程、节点和附件 ID 定位。
 - 原件上限与同步端一致，为 16 MiB。DOCX 最多 4096 个 ZIP 条目，解析的 XML 部件合计最多 8 MiB。解析失败或空文本记为 `PARSE_FAILED`，校验不符记为 `HASH_MISMATCH`。图片中的文字无法直接提取。提取文本超过 220,000 个 UTF-8 字节时返回 `DOCUMENT_TOO_LONG`，避免截断后误判。复杂文档仍可能触及 [Workers CPU 或内存限制](https://developers.cloudflare.com/workers/platform/limits/)。
 - `AI_INPUT`、`AI_CONFIGURATION` 需要检查模型参数和访问权限。按 [Workers AI 错误表](https://developers.cloudflare.com/workers-ai/platform/errors/)，3036 记为 `AI_QUOTA` 并停止该任务的自动重试。[免费额度](https://developers.cloudflare.com/workers-ai/platform/pricing/)为每日 10,000 Neurons，与同步验证码等推理共享，UTC 00:00 重置。额度恢复后调用重试接口。
 - 3040 记为 `AI_BUSY`，单独的 HTTP 429 不足以判定额度耗尽。临时拥塞、120 秒超时、服务异常、`AI_RESPONSE`、R2 读取失败和对象暂缺按 15、30、60 秒的间隔重试。D1 异常延迟 30 秒重投。重试耗尽后由[死信队列](https://developers.cloudflare.com/queues/configuration/dead-letter-queues/)消费者标记失败并保留最近的错误码，缺失时记为 `DEAD_LETTER`。

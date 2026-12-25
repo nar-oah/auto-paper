@@ -3,6 +3,8 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
+	// The local Service Binding forwards the Web Worker’s request Host to Vite.
+	server: { allowedHosts: ["requirement-analysis"] },
 	plugins: [
 		cloudflare({
 			persistState: { path: "../course-sync/.wrangler/state" },
