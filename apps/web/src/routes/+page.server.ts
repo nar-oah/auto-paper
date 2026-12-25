@@ -1,5 +1,8 @@
 import { env } from 'cloudflare:workers';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
+import { loadAnalyses, reanalyze } from './analysis.server';
+
+export const actions = { reanalyze } satisfies Actions;
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code: string } };
 
@@ -15,24 +18,6 @@ type Course = {
 	updatedAt: string;
 	syncStatus: 'queued' | 'running' | 'succeeded' | 'failed' | null;
 	candidateCount: number;
-};
-
-export type PaperRequirement = {
-	titles: string[];
-	requirements: string[];
-	submissionLocation: string | null;
-	submissionRecipient: string | null;
-	submissionTime: string | null;
-};
-
-type Analysis = {
-	courseId: number;
-	nodeId: number;
-	materialId: number;
-	sha256: string;
-	status: 'unanalyzed' | 'queued' | 'running' | 'succeeded' | 'failed';
-	error: string | null;
-	requirement: PaperRequirement | null;
 };
 
 type Material = {
@@ -81,16 +66,7 @@ async function latestSync() {
 	return { status: run.status, time: formatTime(run.finishedAt ?? run.startedAt) };
 }
 
-async function loadAnalyses() {
-	const response = await env.REQUIREMENT_ANALYSIS.fetch('https://requirement-analysis/analyses');
-	const result = await response.json<Result<Analysis[]>>();
-	if (!response.ok || !result.ok || !Array.isArray(result.data)) return null;
-	return new Map(
-		result.data.map((row) => [`${row.courseId}:${row.nodeId}:${row.materialId}:${row.sha256}`, row])
-	);
-}
-
-type Analyses = Awaited<ReturnType<typeof loadAnalyses>>;
+type Analyses = Awaited<ReturnType<typeof loadAnalyses>> | null;
 
 async function materials(course: Course, analyses: Analyses) {
 	if (course.candidateCount === 0) return [];
@@ -125,6 +101,8 @@ async function loadCourse(course: Course, analyses: Analyses) {
 		syncStatus: course.syncStatus ?? 'queued',
 		candidateCount: course.candidateCount,
 		materials: files,
+		canAnalyze: files?.some((file) => file.downloaded && (file.analysisStatus === 'unanalyzed' || file.analysisStatus === 'failed')) ?? false,
+		analyzing: files?.some((file) => file.analysisStatus === 'queued' || file.analysisStatus === 'running') ?? false,
 		requirementCount: files?.filter((file) => file.requirement).length ?? 0
 	};
 }

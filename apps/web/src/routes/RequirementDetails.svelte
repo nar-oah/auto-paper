@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PaperRequirement } from './+page.server';
+	import type { PaperRequirement } from './analysis.server';
 
 	let { requirement }: { requirement: PaperRequirement } = $props();
 </script>
