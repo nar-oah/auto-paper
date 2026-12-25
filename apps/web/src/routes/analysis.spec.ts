@@ -165,22 +165,23 @@ it.each([
 	['queued', false, true],
 	['running', false, true],
 	['succeeded', false, false]
-])('renders both actions and the correct refresh state for %s', async (status, enabled, pending) => {
-	analysis.mockResolvedValue(
-		ok([found, { ...found, materialId: 4, status, requirement: null }])
-	);
-	const data = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
-	const { body } = await render(Page, { props: { data, params: {}, form: null } });
-	expect(body).toContain('action="?/reanalyze"');
-	expect(body).toContain('重新分析全部课程');
-	expect(body).toContain('重新分析</button>');
-	const buttons = body.match(/<button[^>]+name="target"[^>]*>/g);
-	expect(buttons).toHaveLength(2);
-	expect(buttons?.[0]).toContain('value="all"');
-	expect(buttons?.[1]).toContain('value="1"');
-	expect(buttons?.map((button) => !/ disabled\b/.test(button))).toEqual([enabled, enabled]);
-	expect(body.includes('结果将自动刷新')).toBe(pending);
-});
+])(
+	'renders both actions and the correct refresh state for %s',
+	async (status, enabled, pending) => {
+		analysis.mockResolvedValue(ok([found, { ...found, materialId: 4, status, requirement: null }]));
+		const data = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
+		const { body } = await render(Page, { props: { data, params: {}, form: null } });
+		expect(body).toContain('action="?/reanalyze"');
+		expect(body).toContain('重新分析全部课程');
+		expect(body).toContain('重新分析</button>');
+		const buttons = body.match(/<button[^>]+name="target"[^>]*>/g);
+		expect(buttons).toHaveLength(2);
+		expect(buttons?.[0]).toContain('value="all"');
+		expect(buttons?.[1]).toContain('value="1"');
+		expect(buttons?.map((button) => !/ disabled\b/.test(button))).toEqual([enabled, enabled]);
+		expect(body.includes('结果将自动刷新')).toBe(pending);
+	}
+);
 
 it('shows partial submission feedback on the selected course and blocks overlapping actions', async () => {
 	analysis.mockResolvedValue(ok([{ ...found, status: 'failed', requirement: null }]));
