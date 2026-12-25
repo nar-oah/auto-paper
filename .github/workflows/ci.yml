@@ -24,6 +24,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir apps/web run check
       - run: pnpm --dir apps/web run lint
+      - run: pnpm --dir apps/web run test
       - run: pnpm --dir apps/web run build
 
   course-sync:
@@ -42,3 +43,20 @@ jobs:
       - run: pnpm --dir workers/course-sync run check
       - run: pnpm --dir workers/course-sync exec vitest run
       - run: pnpm --dir workers/course-sync exec wrangler deploy --dry-run
+
+  requirement-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: apps/web/package.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir workers/requirement-analysis run check
+      - run: pnpm run test:analysis
+      - run: pnpm run build:analysis

@@ -8,3 +8,10 @@ engineStrict: true
 allowBuilds:
   esbuild: true
   workerd: true
+
+permissions:
+  "@cloudflare/oxlint-config":
+    skills: false
+
+patchedDependencies:
+  word-extractor@1.0.4: patches/word-extractor@1.0.4.patch

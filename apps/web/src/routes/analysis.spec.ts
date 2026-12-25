@@ -1,0 +1,158 @@
+import { render } from 'svelte/server';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+import { load } from './+page.server';
+import type { PageServerLoadEvent } from './$types';
+import CourseCard from './CourseCard.svelte';
+
+// The SvelteKit adapter reads its platform proxy when cloudflare:workers is imported.
+const { sync, analysis } = vi.hoisted(() => {
+	const sync = vi.fn<(url: string) => Promise<Response>>();
+	const analysis = vi.fn<(url: string) => Promise<Response>>();
+	vi.stubGlobal('__sveltekit_cloudflare_platform', {
+		env: { COURSE_SYNC: { fetch: sync }, REQUIREMENT_ANALYSIS: { fetch: analysis } }
+	});
+	return { sync, analysis };
+});
+afterAll(() => vi.unstubAllGlobals());
+
+const requirement = {
+	titles: ['中文论文题目一', '中文论文题目二'],
+	requirements: ['任选其一或自拟题目', '不少于 3000 字'],
+	submissionLocation: '教学楼 203',
+	submissionRecipient: '李老师',
+	submissionTime: '第 16 周前'
+};
+const file = {
+	nodeId: 2,
+	id: 3,
+	sha256: 'a'.repeat(64),
+	status: 'downloaded',
+	extension: 'docx',
+	name: '作业'
+};
+const found = {
+	courseId: 1,
+	nodeId: file.nodeId,
+	materialId: file.id,
+	sha256: file.sha256,
+	status: 'succeeded',
+	error: null,
+	requirement
+};
+
+function ok(data: unknown) {
+	return Response.json({ ok: true, data });
+}
+
+beforeEach(() => {
+	vi.resetAllMocks();
+	const files = [file, { ...file, id: 4 }, { ...file, id: 5, status: 'failed', sha256: null }];
+	sync.mockImplementation((url) => {
+		switch (new URL(url).pathname) {
+			case '/courses':
+				return Promise.resolve(
+					ok([
+						{
+							id: 1,
+							name: '文学',
+							candidateCount: files.length,
+							updatedAt: '2026-01-01 00:00:00',
+							syncStatus: 'succeeded'
+						}
+					])
+				);
+			case '/courses/1/materials':
+				return Promise.resolve(ok(files));
+			case '/sync/latest':
+				return Promise.resolve(ok({ status: 'succeeded', finishedAt: '2026-01-01 00:00:00' }));
+			default:
+				throw new Error('unexpected request');
+		}
+	});
+});
+
+async function renderCard() {
+	const { courses } = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
+	if (!courses?.length) throw new Error('Missing course');
+	const { body } = await render(CourseCard, { props: { course: courses[0], index: 0 } });
+	return body;
+}
+
+it('shows every paper and submission detail alongside the corresponding original', async () => {
+	analysis.mockResolvedValue(
+		ok([
+			found,
+			{
+				...found,
+				materialId: 4,
+				requirement: {
+					...requirement,
+					titles: [],
+					requirements: ['自拟题目，查重率低于 20%'],
+					submissionTime: null
+				}
+			}
+		])
+	);
+	const html = await renderCard();
+	expect(analysis).toHaveBeenCalledExactlyOnceWith('https://requirement-analysis/analyses');
+	for (const text of [
+		'已获取论文要求',
+		'2 份',
+		...requirement.titles,
+		...requirement.requirements,
+		requirement.submissionLocation,
+		requirement.submissionRecipient,
+		requirement.submissionTime,
+		'自拟题目，查重率低于 20%',
+		'未说明',
+		'下载失败'
+	])
+		expect(html).toContain(text);
+	expect(html).toContain('/courses/1/materials/2/3/file');
+	expect(html).toContain('/courses/1/materials/2/4/file');
+	expect(html).not.toContain('/courses/1/materials/2/5/file');
+});
+
+it('ignores stale content, other courses, other nodes and successful negatives', async () => {
+	analysis.mockResolvedValue(
+		ok([
+			{ ...found, sha256: 'b'.repeat(64) },
+			{ ...found, courseId: 2 },
+			{ ...found, nodeId: 3 },
+			{ ...found, materialId: 4, requirement: null },
+			{ ...found, materialId: 5 }
+		])
+	);
+	const html = await renderCard();
+	expect(html).toContain('暂未获取论文要求');
+	expect(html).toContain('未分析');
+	expect(html).toContain('已分析，未发现论文要求');
+	expect(html).not.toContain(requirement.titles[0]);
+});
+
+it.each([
+	['queued', '等待分析'],
+	['running', '分析中'],
+	['failed', '分析失败']
+])('does not publish results for a %s job', async (status, label) => {
+	analysis.mockResolvedValue(
+		ok([
+			{ ...found, status },
+			{ ...found, materialId: 4, status: 'failed', error: 'AI_QUOTA' }
+		])
+	);
+	const html = await renderCard();
+	expect(html).toContain('暂未获取论文要求');
+	expect(html).toContain(label);
+	expect(html).toContain('AI 额度不足');
+	expect(html).not.toContain(requirement.titles[0]);
+});
+
+it('keeps downloads available when the analysis service fails', async () => {
+	analysis.mockRejectedValue(new Error('unavailable'));
+	const html = await renderCard();
+	expect(html).toContain('分析结果加载失败');
+	expect(html).toContain('/courses/1/materials/2/3/file');
+	expect(html).not.toContain('未发现论文要求');
+});

@@ -1,3 +1,4 @@
+import { schedule } from '../../requirement-analysis/src/schedule';
 import { storeDocument, wordExtension } from './documents';
 import { syncError, SyncError } from './errors';
 import { Platform, type Course, type Material } from './platform';
@@ -11,6 +12,7 @@ interface Cursor {
 	offset: number;
 	failed?: boolean;
 	renewed?: boolean;
+	pendingAnalysis?: { sha256: string; nodeId: number; materialId: number };
 }
 
 function materialRow(
@@ -34,15 +36,32 @@ function materialRow(
 }
 
 // Reserve 22 calls for authentication, task state, session, queue and status aggregation.
-// A document costs at most 3 GETs, 2 R2 operations and 2 SQL statements.
+// Publication includes claiming an analysis, sending it and recording a failure in both services.
 const SCAN_BUDGET = 28;
-const DOCUMENT_COST = 7;
+const ANALYSIS_COST = 4;
+const DOCUMENT_COST = 3 + 2 + 1 + ANALYSIS_COST; // GETs, R2, material row, publication
 
 async function scan(
 	env: Env, task: Task, platform: Platform, cursor: Cursor, writes: D1PreparedStatement[], lastAttempt: boolean,
 ): Promise<boolean> {
 	const courseId = task.course_id!;
 	let remaining = SCAN_BUDGET;
+	async function publish(pending: NonNullable<Cursor['pendingAnalysis']>) {
+		try {
+			await schedule(env, { source: 'sync', hashes: [pending.sha256] });
+		} catch {
+			if (!lastAttempt) {
+				cursor.pendingAnalysis = pending;
+				throw new SyncError('ANALYSIS_QUEUE_SEND', true);
+			}
+			writes.push(recordError(env.DB, task, 'ANALYSIS_QUEUE_SEND', pending.nodeId, pending.materialId));
+		}
+		delete cursor.pendingAnalysis;
+	}
+	if (cursor.pendingAnalysis) {
+		remaining -= ANALYSIS_COST;
+		await publish(cursor.pendingAnalysis);
+	}
 	if (!cursor.nodes) {
 		cursor.nodes = await platform.nodes(courseId);
 		remaining--;
@@ -56,22 +75,27 @@ async function scan(
 			if (remaining < DOCUMENT_COST) return false;
 			const file = list[cursor.offset];
 			let extension: 'doc' | 'docx' | null = null;
+			let stored: Awaited<ReturnType<typeof storeDocument>> | undefined;
 			try {
 				extension = wordExtension(file.fileName, file.uploadPath);
 				if (extension) {
 					remaining -= DOCUMENT_COST;
-					const stored = await storeDocument(env.FILES, courseId, node.id, file, extension);
-					writes.push(materialRow(env.DB, task, node, file, extension, stored));
+					stored = await storeDocument(env.FILES, courseId, node.id, file, extension);
 				}
 			} catch (error) {
 				const failure = syncError(error);
 				if (failure.retryable && !lastAttempt) throw failure;
 				writes.push(recordError(env.DB, task, failure.code, node.id, file.id));
-				if (extension) writes.push(materialRow(env.DB, task, node, file, extension));
-				else remaining--;
+				if (!extension) remaining--;
 				if (extension || failure.code !== 'FILE_TYPE_UNKNOWN') cursor.failed = true;
 			}
+			// The independent analysis consumer may start as soon as the queue accepts the message.
+			if (extension) {
+				const result = await materialRow(env.DB, task, node, file, extension, stored).run();
+				if (!result.meta.changes) return true;
+			}
 			cursor.offset++;
+			if (stored) await publish({ sha256: stored.sha256, nodeId: node.id, materialId: file.id });
 		}
 		cursor.offset = 0;
 		if (cursor.page < pageCount) cursor.page++;

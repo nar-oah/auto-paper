@@ -39,7 +39,11 @@
       {
         "binding": "SYNC_QUEUE",
         "queue": "auto-paper-course-sync"
-      }
+      },
+			{
+				"binding": "ANALYSIS_QUEUE",
+				"queue": "auto-paper-requirement-analysis"
+			}
     ],
     "consumers": [
       {

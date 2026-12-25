@@ -17,7 +17,26 @@ type Course = {
 	candidateCount: number;
 };
 
+export type PaperRequirement = {
+	titles: string[];
+	requirements: string[];
+	submissionLocation: string | null;
+	submissionRecipient: string | null;
+	submissionTime: string | null;
+};
+
+type Analysis = {
+	courseId: number;
+	nodeId: number;
+	materialId: number;
+	sha256: string;
+	status: 'unanalyzed' | 'queued' | 'running' | 'succeeded' | 'failed';
+	error: string | null;
+	requirement: PaperRequirement | null;
+};
+
 type Material = {
+	sha256: string | null;
 	id: number;
 	nodeId: number;
 	name: string;
@@ -62,40 +81,70 @@ async function latestSync() {
 	return { status: run.status, time: formatTime(run.finishedAt ?? run.startedAt) };
 }
 
-async function materials(course: Course) {
-	if (course.candidateCount === 0) return [];
-	const files = await get<Material[]>(`/courses/${course.id}/materials`);
-	return (
-		files?.map(({ id, nodeId, name, fileName, extension, status }) => ({
-			id,
-			nodeId,
-			name: name || fileName || `文档 ${id}`,
-			extension,
-			downloaded: status === 'downloaded'
-		})) ?? null
+async function loadAnalyses() {
+	const response = await env.REQUIREMENT_ANALYSIS.fetch('https://requirement-analysis/analyses');
+	const result = await response.json<Result<Analysis[]>>();
+	if (!response.ok || !result.ok || !Array.isArray(result.data)) return null;
+	return new Map(
+		result.data.map((row) => [`${row.courseId}:${row.nodeId}:${row.materialId}:${row.sha256}`, row])
 	);
 }
 
-async function loadCourse(course: Course) {
+type Analyses = Awaited<ReturnType<typeof loadAnalyses>>;
+
+async function materials(course: Course, analyses: Analyses) {
+	if (course.candidateCount === 0) return [];
+	const files = await get<Material[]>(`/courses/${course.id}/materials`);
+	return (
+		files?.map(({ id, nodeId, name, fileName, extension, status, sha256 }) => {
+			// The two Workers can observe different sync revisions during a refresh.
+			const downloaded = status === 'downloaded';
+			const result =
+				downloaded && sha256 ? analyses?.get(`${course.id}:${nodeId}:${id}:${sha256}`) : null;
+			return {
+				id,
+				nodeId,
+				name: name || fileName || `文档 ${id}`,
+				extension,
+				downloaded,
+				analysisStatus:
+					analyses === null ? ('unavailable' as const) : (result?.status ?? 'unanalyzed'),
+				quotaExceeded: result?.status === 'failed' && result.error === 'AI_QUOTA',
+				requirement: result?.status === 'succeeded' ? result.requirement : null
+			};
+		}) ?? null
+	);
+}
+
+async function loadCourse(course: Course, analyses: Analyses) {
+	const files = await materials(course, analyses).catch(() => null);
 	return {
 		id: course.id,
 		name: course.name,
 		updatedAt: formatTime(course.updatedAt),
 		syncStatus: course.syncStatus ?? 'queued',
 		candidateCount: course.candidateCount,
-		materials: await materials(course).catch(() => null)
+		materials: files,
+		requirementCount: files?.filter((file) => file.requirement).length ?? 0
 	};
 }
 
 async function loadCourses() {
-	const courses = await get<Course[]>('/courses');
+	const [courses, analyses] = await Promise.all([
+		get<Course[]>('/courses'),
+		loadAnalyses().catch(() => null)
+	]);
 	if (!Array.isArray(courses)) return null;
 
 	// Keep the number of simultaneous binding requests bounded for large catalogs.
 	const results = [];
 	const batchSize = 6;
 	for (let i = 0; i < courses.length; i += batchSize) {
-		results.push(...(await Promise.all(courses.slice(i, i + batchSize).map(loadCourse))));
+		results.push(
+			...(await Promise.all(
+				courses.slice(i, i + batchSize).map((course) => loadCourse(course, analyses))
+			))
+		);
 	}
 	return results;
 }
