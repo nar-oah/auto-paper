@@ -6,49 +6,67 @@ export const downloaded = `
 	WHERE c.last_run_id = (SELECT id FROM sync_runs WHERE catalog_ready = 1 ORDER BY rowid DESC LIMIT 1)
 		AND m.status = 'downloaded' AND m.sha256 IS NOT NULL AND m.r2_key IS NOT NULL`;
 
+// A fresh reservation may belong to a different producer still inside sendBatch.
+// Only explicit send failures can be recovered immediately by sync or backfill.
+const recover = `(status = 'failed' AND error = 'QUEUE_SEND')
+	OR (status = 'queued' AND attempts = 0 AND published_at IS NULL AND updated_at < datetime('now', '-1 minute'))
+	OR (status IN ('queued', 'running') AND updated_at < datetime('now', '-24 hours'))`;
+
+// These predicates apply both when reading a page and when replacing an existing task.
+export const rescheduleWhen = {
+	backfill: recover,
+	retry: "status = 'failed'",
+	reanalyze: `status = 'failed' OR (status = 'succeeded'
+		AND json_type(result, '$.requirement') = 'null' AND json_remove(result, '$.requirement') = '{}')`,
+};
+
 type Producer = Pick<Env, "DB" | "ANALYSIS_QUEUE">;
+export type Candidate = { sha256: string; previousTaskId: string | null };
 type Selection =
-	| { source: "sync" | "backfill" | "retry"; hashes: Array<string> }
+	| { source: "sync"; hashes: Array<string> }
+	| { source: keyof typeof rescheduleWhen; files: Array<Candidate>; courseId: number | null }
 	| { source: "manual"; ids: [number, number, number] };
 
-// Resolve the exact attachment inside the write. Another file may still reference its old hash.
 function candidates(selection: Selection) {
+	// Only the explicit single-file operation can force a replacement.
 	if (selection.source === "manual") {
 		return {
 			sql: `SELECT m.sha256, ?, ?, 'queued' ${downloaded}
 				AND m.course_id = ? AND m.node_id = ? AND m.id = ?`,
 			args: [crypto.randomUUID(), ...selection.ids],
+			replace: "1",
 		};
 	}
-	const jobs = Array.from(new Set(selection.hashes), (sha256) => ({
-		sha256,
-		taskId: crypto.randomUUID(),
-	}));
+	const sync = selection.source === "sync";
+	const files = sync ? Array.from(new Set(selection.hashes), (sha256) => ({ sha256 })) : selection.files;
+	const jobs = files.map((file) => ({ ...file, taskId: crypto.randomUUID() }));
+	const courseId = sync ? null : selection.courseId;
+	// Recheck membership inside the write, even if another course still references the hash.
+	// A page must not retry a replacement that already finished while this request was waiting.
 	return {
 		sql: `SELECT value->>'sha256', ?, value->>'taskId', 'queued' FROM json_each(?)
-			WHERE EXISTS (SELECT 1 ${downloaded} AND m.sha256 = value->>'sha256')`,
-		args: [JSON.stringify(jobs)],
+			WHERE EXISTS (SELECT 1 ${downloaded} AND m.sha256 = value->>'sha256'
+				AND (? IS NULL OR m.course_id = ?))`,
+		args: [JSON.stringify(jobs), courseId, courseId],
+		replace: sync
+			? recover
+			: `(${rescheduleWhen[selection.source]}) AND task_id IN
+				(SELECT value->>'previousTaskId' FROM json_each(?2))`,
 	};
 }
 
 export async function schedule(env: Producer, selection: Selection) {
-	const { sql, args } = candidates(selection);
-	const { source } = selection;
-	// A crashed producer can leave an unpublished row. The serial sync producer can
-	// resume immediately. Give concurrent backfills a minute to finish publishing.
+	const { sql, args, replace } = candidates(selection);
 	const { results } = await env.DB.prepare(
 		`INSERT INTO document_analyses (sha256, version, task_id, status)
 		${sql}
 		ON CONFLICT (sha256, version) DO UPDATE SET
 			task_id = excluded.task_id, status = 'queued', updated_at = CURRENT_TIMESTAMP,
 			error = NULL, attempts = 0, published_at = NULL, model = NULL, result = NULL
-		WHERE ? = 'manual' OR (status = 'failed' AND (? = 'retry' OR error = 'QUEUE_SEND'))
-			OR (status = 'queued' AND attempts = 0 AND published_at IS NULL
-				AND (? = 'sync' OR updated_at < datetime('now', '-1 minute')))
-			OR (status IN ('queued', 'running') AND updated_at < datetime('now', '-24 hours'))
+		WHERE ${replace}
 		RETURNING task_id AS taskId`,
 	)
-		.bind(ANALYSIS_VERSION, ...args, source, source, source)
+		.bind(ANALYSIS_VERSION, ...args)
 		.all<{ taskId: string }>();
 	if (results.length === 0) {
 		return 0;
