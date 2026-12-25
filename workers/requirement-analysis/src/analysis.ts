@@ -35,7 +35,7 @@ const instructions = `从课程附件中识别教师实际布置的论文任务�
 仅输出符合结构的 JSON。封面、空白模板、范文、普通资料或仅有排版说明，没有实际论文要求时输出 {"requirement":null}。
 如有论文要求，requirement 包含下列五个字段。只能依据原文，不推测、不补写、不以“未知”等占位。未明确的列表用 []，未明确的单项用 null。
 titles：按原顺序逐字列出全部指定题目和备选题目，保留标点、数字、限定语，不能概括、改写、合并或用“等”省略。自拟题目、课程名、示例、选题规则不能当作指定题目。
-requirements：用中文逐条轻度整理，保留各题对应的内容、选题范围和规则（含是否允许自拟、任选几题）、字数上下限、论文结构和各部分要求、参考文献数量与来源、引用、原创性及查重限制、评分和提交方式（含文件命名、渠道、份数）。保留全部数字、单位、例外、否定和条件。忽略所有排版和特殊格式要求，包括字体字号、行距、页边距、封面样式等。
+requirements：用中文逐条轻度整理，保留各题对应的内容、选题范围和规则（含是否允许自拟、任选几题）、字数上下限、论文结构和各部分要求、参考文献数量与来源、引用、原创性及查重限制、评分和提交方式（含文件命名、渠道、份数）。保留全部数字、单位、例外、否定和条件，数字沿用原文写法。忽略所有排版和特殊格式要求，包括字体字号、行距、页边距、封面样式等。
 submissionLocation、submissionRecipient、submissionTime：分别保留明确的提交地点或平台地址、接收人、时间或截止期限。原样保留相对日期，不推断年份或身份。多个阶段或渠道须保留各自对应关系。
 输出前逐一核对题目、数字和限制是否遗漏。`;
 
@@ -69,6 +69,24 @@ function modelError(error: unknown) {
 	return new AnalysisError(code === 3040 ? "AI_BUSY" : "AI_UNAVAILABLE", true);
 }
 
+// Check explicit writing constraints, without requiring incidental numbers from layout
+// instructions, numbered headings or examples to appear in a summary.
+function missingLimit(text: string, requirements: Array<string>) {
+	function normalize(value: string) {
+		return value.normalize("NFKC").replaceAll(/(\d),(?=\d{3}(?!\d))/g, "$1");
+	}
+	const numbers = /\d+(?:\.\d+)?/g;
+	const present = new Set(normalize(requirements.join("\n")).match(numbers)?.map(Number));
+	const constraints =
+		/(?:字数|正文|全文|参考文献|查重率|重复率|文字复制比|任选)[^\d\n。;，,]{0,12}\d+(?:\.\d+)?(?:\s*[-–—~至到]\s*\d+(?:\.\d+)?)?\s*(?:万?字(?!号)|篇|%|题)/g;
+	for (const [constraint] of normalize(text).matchAll(constraints)) {
+		if (constraint.match(numbers)?.some((item) => !present.has(Number(item)))) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function validate(output: unknown, text: string): DocumentAnalysis {
 	const response = completion.safeParse(output);
 	const content = response.success
@@ -82,6 +100,7 @@ function validate(output: unknown, text: string): DocumentAnalysis {
 			result.requirement;
 		const source = text.replaceAll(/\s/g, "");
 		if (
+			missingLimit(text, requirements) ||
 			titles.some((title) => !source.includes(title.replaceAll(/\s/g, ""))) ||
 			!(
 				titles.length ||

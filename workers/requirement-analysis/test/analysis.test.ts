@@ -173,3 +173,21 @@ it.each([
 	await expect(analyze(bindings, "论文")).rejects.toMatchObject({ code, retryable, message: code });
 	expect(run).toHaveBeenCalledTimes(1);
 });
+
+it("checks both bounds, citation counts and originality thresholds without retaining layout numbers", async () => {
+	const { bindings, run } = mockAI();
+	const text =
+		"字数：3,000–5,000 字。参考文献至少 ８ 篇。查重率≤15％。正文字体 12 磅，行距 1.5 倍。";
+	const limits = ["3000 至 5000 字", "至少 8 篇参考文献", "查重率不超过 15%"];
+	for (const omitted of ["3000", "5000", "8", "15"]) {
+		const requirements = limits.map((line) => line.replace(omitted, "9"));
+		run.mockResolvedValueOnce({ response: { requirement: { ...unspecified, requirements } } });
+		await expect(analyze(bindings, text)).rejects.toMatchObject({
+			code: "AI_RESPONSE",
+			retryable: true,
+		});
+	}
+	const result = { requirement: { ...unspecified, requirements: limits } };
+	run.mockResolvedValueOnce({ response: result });
+	await expect(analyze(bindings, text)).resolves.toEqual(result);
+});
