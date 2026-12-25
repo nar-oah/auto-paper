@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
-	import { fromAction } from 'svelte/attachments';
 	import campus from '#lib/assets/campus.svg';
 	import logo from '#lib/assets/favicon.svg';
-	import type { ActionData, PageProps } from './$types';
+	import type { ActionData, PageProps, SubmitFunction } from './$types';
 	import AnalysisFeedback from './AnalysisFeedback.svelte';
 	import CourseCard from './CourseCard.svelte';
 	import SyncStatus from './SyncStatus.svelte';
@@ -35,6 +34,11 @@
 			}
 		};
 	};
+
+	function enhanceAnalysis(element: HTMLFormElement) {
+		const action = enhance(element, submit);
+		return () => action.destroy();
+	}
 
 	async function refresh() {
 		if (busy) return;
@@ -72,7 +76,7 @@
 				id="reanalyze"
 				method="POST"
 				action="?/reanalyze"
-				{@attach fromAction(enhance, () => submit)}
+				{@attach enhanceAnalysis}
 				class="order-last w-full sm:order-none sm:w-auto"
 			>
 				<button
