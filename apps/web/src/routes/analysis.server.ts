@@ -25,11 +25,18 @@ type Page = { queued: number; nextCursor: string | null };
 const base = 'https://requirement-analysis/analyses';
 
 export function needsAnalysis(status: Analysis['status'], requirement: PaperRequirement | null) {
-	return status === 'unanalyzed' || status === 'failed' || (status === 'succeeded' && requirement === null);
+	return (
+		status === 'unanalyzed' ||
+		status === 'failed' ||
+		(status === 'succeeded' && requirement === null)
+	);
 }
 
 class AnalysisError extends Error {
-	constructor(code: string, readonly status?: number) {
+	constructor(
+		code: string,
+		readonly status?: number
+	) {
 		super(code);
 	}
 }
@@ -69,7 +76,11 @@ async function requestAnalysis<T>(url: string, post = false) {
 	if (response.ok && result?.ok === true) return result.data;
 	const code = result?.ok === false ? result.error?.code : null;
 	throw new AnalysisError(
-		code && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : result ? 'INVALID_RESPONSE' : 'INVALID_JSON',
+		code && /^[A-Z][A-Z0-9_]{0,63}$/.test(code)
+			? code
+			: result
+				? 'INVALID_RESPONSE'
+				: 'INVALID_JSON',
 		response.status
 	);
 }

@@ -53,17 +53,20 @@ it('rejects missing, ambiguous and invalid targets without falling back to all c
 it.each([
 	['1', '?courseId=1', '&'],
 	['all', '', '?']
-])('uses only the scoped batch POST for %s and follows its cursor even when a page queued nothing', async (target, query, separator) => {
-	const cursor = 'a'.repeat(64);
-	analysis
-		.mockResolvedValueOnce(ok({ queued: 0, nextCursor: cursor }))
-		.mockResolvedValueOnce(ok({ queued: 3, nextCursor: null }));
-	expect(await submit(target)).toEqual({ target, queued: 3, error: null });
-	expect(analysis.mock.calls).toEqual([
-		[base + query, post],
-		[base + query + separator + 'after=' + cursor, post]
-	]);
-});
+])(
+	'uses only the scoped batch POST for %s and follows its cursor even when a page queued nothing',
+	async (target, query, separator) => {
+		const cursor = 'a'.repeat(64);
+		analysis
+			.mockResolvedValueOnce(ok({ queued: 0, nextCursor: cursor }))
+			.mockResolvedValueOnce(ok({ queued: 3, nextCursor: null }));
+		expect(await submit(target)).toEqual({ target, queued: 3, error: null });
+		expect(analysis.mock.calls).toEqual([
+			[base + query, post],
+			[base + query + separator + 'after=' + cursor, post]
+		]);
+	}
+);
 
 it('reports that the worker skipped every file in a course', async () => {
 	analysis.mockResolvedValueOnce(ok({ queued: 0, nextCursor: null }));
@@ -93,15 +96,28 @@ it('reports confirmed progress without leaking errors or replaying a failed POST
 	analysis
 		.mockResolvedValueOnce(ok({ queued: 1, nextCursor: 'b'.repeat(64) }))
 		.mockResolvedValueOnce(
-			Response.json({ ok: false, error: { code: 'QUEUE_SEND', message: 'private' } }, { status: 503 })
+			Response.json(
+				{ ok: false, error: { code: 'QUEUE_SEND', message: 'private' } },
+				{ status: 503 }
+			)
 		);
 	const result = await submit('1');
-	expect(result).toMatchObject({ status: 502, data: { target: '1', queued: 1, error: expect.stringContaining('任务入队失败') } });
+	expect(result).toMatchObject({
+		status: 502,
+		data: { target: '1', queued: 1, error: expect.stringContaining('任务入队失败') }
+	});
 	expect(JSON.stringify(result)).not.toContain('private');
 	expect(analysis).toHaveBeenCalledTimes(2);
-	expect(console.error).toHaveBeenCalledWith('REQUIREMENT_ANALYSIS request failed', expect.objectContaining({
-		path: '/analyses/reanalyze', target: '1', queued: 1, status: 503, code: 'QUEUE_SEND'
-	}));
+	expect(console.error).toHaveBeenCalledWith(
+		'REQUIREMENT_ANALYSIS request failed',
+		expect.objectContaining({
+			path: '/analyses/reanalyze',
+			target: '1',
+			queued: 1,
+			status: 503,
+			code: 'QUEUE_SEND'
+		})
+	);
 });
 
 it('explains when the analysis schema is missing', async () => {
@@ -116,7 +132,8 @@ it('explains when the analysis schema is missing', async () => {
 
 it('lets the worker arbitrate overlapping requests across course scopes', async () => {
 	const pending = Promise.withResolvers<Response>();
-	analysis.mockReturnValueOnce(pending.promise)
+	analysis
+		.mockReturnValueOnce(pending.promise)
 		.mockResolvedValueOnce(ok({ queued: 0, nextCursor: null }))
 		.mockResolvedValueOnce(ok({ queued: 2, nextCursor: null }));
 	const first = submit('1');
