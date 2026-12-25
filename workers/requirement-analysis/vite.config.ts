@@ -3,7 +3,12 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
-	plugins: [cloudflare()],
+	plugins: [
+		cloudflare({
+			persistState: { path: "../course-sync/.wrangler/state" },
+			remoteBindings: process.env.ANALYSIS_REMOTE_AI === "1",
+		}),
+	],
 	fmt: { useTabs: true },
 	lint: {
 		extends: [workersLint],
