@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { expect, it, vi } from "vite-plus/test";
-import { analyze, type PaperRequirement } from "../src/analysis";
+import { analyze } from "../src/analysis";
+import type { PaperRequirement } from "../src/analysis";
 
 const unspecified: PaperRequirement = {
 	titles: [],
@@ -16,9 +17,10 @@ function completion(content: string, finish_reason = "stop") {
 }
 
 function mockAI(model: string = env.ANALYSIS_MODEL) {
-	type Input = { messages: { role: string; content: string }[] };
-	const run = vi.fn<(id: string, input: Input, options: unknown) => Promise<unknown>>();
-	const bindings = { AI: { run }, ANALYSIS_MODEL: model } as unknown as Env;
+	type Input = { messages: Array<{ role: string; content: string }> };
+	const run =
+		vi.fn<(id: string, input: Input, options: AiOptions) => Promise<Record<string, unknown>>>();
+	const bindings = { ...env, AI: Object.assign({}, env.AI, { run }), ANALYSIS_MODEL: model };
 	return { bindings, run };
 }
 
