@@ -1,5 +1,7 @@
+import { handleRequest } from "./api";
+import { handleQueue } from "./queue";
+
 export default {
-  fetch(): Response {
-    return new Response("Hello World!");
-  },
-} satisfies ExportedHandler;
+	fetch: handleRequest,
+	queue: handleQueue,
+} satisfies ExportedHandler<Env>;

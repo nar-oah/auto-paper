@@ -1,5 +1,5 @@
-import { applyD1Migrations, reset } from 'cloudflare:test';
-import type { D1Migration } from 'cloudflare:test';
+import { applyD1Migrations, reset } from "cloudflare:test";
+import type { D1Migration } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach } from "vite-plus/test";
 

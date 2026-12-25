@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { z } from "zod";
 import { analyze, AnalysisError } from "./analysis";
 import { extractText } from "./extract";
@@ -35,7 +36,7 @@ async function readText(bucket: R2Bucket, fileKey: string, sha256: string) {
 	}
 	const bytes = await file.arrayBuffer();
 	const digest = await crypto.subtle.digest("SHA-256", bytes);
-	if (new Uint8Array(digest).toHex() !== sha256) {
+	if (Buffer.from(digest).toString("hex") !== sha256) {
 		throw new AnalysisError("HASH_MISMATCH");
 	}
 	try {
@@ -55,7 +56,9 @@ async function consume(env: Env, message: Message, deadLetter: boolean) {
 		await env.DB.prepare(
 			`UPDATE document_analyses SET status = 'failed', error = COALESCE(error, 'DEAD_LETTER'),
 				updated_at = CURRENT_TIMESTAMP WHERE task_id = ? AND status IN ('queued', 'running')`,
-		).bind(taskId).run();
+		)
+			.bind(taskId)
+			.run();
 		return;
 	}
 	const job = await claim(env, taskId, message.attempts);
@@ -71,7 +74,9 @@ async function consume(env: Env, message: Message, deadLetter: boolean) {
 		const failure = error instanceof AnalysisError ? error : new AnalysisError("R2_READ", true);
 		const update = await env.DB.prepare(
 			`UPDATE document_analyses SET status = ?, error = ?, updated_at = CURRENT_TIMESTAMP ${active}`,
-		).bind(failure.retryable ? "queued" : "failed", failure.code, taskId, message.attempts).run();
+		)
+			.bind(failure.retryable ? "queued" : "failed", failure.code, taskId, message.attempts)
+			.run();
 		if (failure.retryable && update.meta.changes) {
 			message.retry({ delaySeconds: Math.min(300, 15 * 2 ** (message.attempts - 1)) });
 		}
@@ -80,7 +85,9 @@ async function consume(env: Env, message: Message, deadLetter: boolean) {
 	await env.DB.prepare(
 		`UPDATE document_analyses SET status = 'succeeded', result = ?, error = NULL,
 			updated_at = CURRENT_TIMESTAMP ${active}`,
-	).bind(JSON.stringify(result), taskId, message.attempts).run();
+	)
+		.bind(JSON.stringify(result), taskId, message.attempts)
+		.run();
 }
 
 export async function handleQueue(batch: MessageBatch, env: Env) {

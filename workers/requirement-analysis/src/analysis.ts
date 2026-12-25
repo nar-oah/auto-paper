@@ -13,10 +13,14 @@ export type DocumentAnalysis = z.infer<typeof documentAnalysis>;
 export type PaperRequirement = z.infer<typeof paperRequirement>;
 
 const completion = z.object({
-	choices: z.array(z.object({
-		message: z.object({ content: z.string(), refusal: z.null().optional() }),
-		finish_reason: z.literal("stop").optional(),
-	})).min(1),
+	choices: z
+		.array(
+			z.object({
+				message: z.object({ content: z.string(), refusal: z.null().optional() }),
+				finish_reason: z.literal("stop").optional(),
+			}),
+		)
+		.min(1),
 });
 const responseFormat = {
 	type: "json_schema",
@@ -36,7 +40,10 @@ submissionLocation、submissionRecipient、submissionTime：分别保留明确�
 输出前逐一核对题目、数字和限制是否遗漏。`;
 
 export class AnalysisError extends Error {
-	constructor(readonly code: string, readonly retryable = false) {
+	constructor(
+		readonly code: string,
+		readonly retryable = false,
+	) {
 		super(code);
 	}
 }
@@ -64,14 +71,26 @@ function modelError(error: unknown) {
 
 function validate(output: unknown, text: string): DocumentAnalysis {
 	const response = completion.safeParse(output);
-	const content = response.success ? response.data.choices[0].message.content :
-		z.object({ response: z.unknown() }).parse(output).response;
-	const result = documentAnalysis.parse(typeof content === "string" ? JSON.parse(content) : content);
+	const content = response.success
+		? response.data.choices[0].message.content
+		: z.object({ response: z.unknown() }).parse(output).response;
+	const result = documentAnalysis.parse(
+		typeof content === "string" ? JSON.parse(content) : content,
+	);
 	if (result.requirement) {
-		const { titles, requirements, submissionLocation, submissionRecipient, submissionTime } = result.requirement;
+		const { titles, requirements, submissionLocation, submissionRecipient, submissionTime } =
+			result.requirement;
 		const source = text.replaceAll(/\s/g, "");
-		if (titles.some((title) => !source.includes(title.replaceAll(/\s/g, ""))) ||
-			!(titles.length || requirements.length || submissionLocation || submissionRecipient || submissionTime)) {
+		if (
+			titles.some((title) => !source.includes(title.replaceAll(/\s/g, ""))) ||
+			!(
+				titles.length ||
+				requirements.length ||
+				submissionLocation ||
+				submissionRecipient ||
+				submissionTime
+			)
+		) {
 			throw new AnalysisError("AI_RESPONSE", true);
 		}
 	}
@@ -85,13 +104,20 @@ export async function analyze(env: Env, text: string): Promise<DocumentAnalysis>
 	}
 	let output: unknown;
 	try {
-		output = await env.AI.run(env.ANALYSIS_MODEL, {
-			messages: [{ role: "system", content: instructions }, { role: "user", content: text }],
-			response_format: responseFormat,
-			temperature: 0,
-			chat_template_kwargs: { enable_thinking: false },
-			max_completion_tokens: 16_384,
-		}, { signal: AbortSignal.timeout(120_000) });
+		output = await env.AI.run(
+			env.ANALYSIS_MODEL,
+			{
+				messages: [
+					{ role: "system", content: instructions },
+					{ role: "user", content: text },
+				],
+				response_format: responseFormat,
+				temperature: 0,
+				chat_template_kwargs: { enable_thinking: false },
+				max_completion_tokens: 16_384,
+			},
+			{ signal: AbortSignal.timeout(120_000) },
+		);
 	} catch (error) {
 		throw modelError(error);
 	}
