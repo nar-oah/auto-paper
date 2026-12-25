@@ -35,3 +35,30 @@ it("rejects missing, unsupported, and corrupt Word data", async () => {
 		await expect(extractText(bytes)).rejects.toThrow();
 	}
 });
+
+it("refuses oversized allocation tables and cycles in binary DOC sector chains", async () => {
+	const header = new DataView(doc.slice(0));
+	header.setUint32(44, 0xffff_ffff, true);
+	await expect(extractText(header.buffer)).rejects.toThrow("INVALID_OLE_HEADER");
+
+	// Link the fixture's second directory sector back to the first one.
+	const cyclic = new DataView(doc.slice(0));
+	const fat = (cyclic.getUint32(76, true) + 1) * 512;
+	const first = cyclic.getUint32(48, true);
+	const second = cyclic.getUint32(fat + 4 * first, true);
+	cyclic.setUint32(fat + 4 * second, first, true);
+	await expect(extractText(cyclic.buffer)).rejects.toThrow("Invalid Word sector chain");
+});
+
+it("rejects excessive ZIP entry counts and oversized XML before inflating it", async () => {
+	const archive = new DataView(docx.slice(0));
+	const trailer = archive.byteLength - 22;
+	archive.setUint16(trailer + 8, 5000, true);
+	archive.setUint16(trailer + 10, 5000, true);
+	await expect(extractText(archive.buffer)).rejects.toThrow("Too many ZIP entries");
+
+	const large = new DataView(docx.slice(0));
+	const central = large.getUint32(trailer + 16, true);
+	large.setUint32(central + 24, 9 * 1024 * 1024, true);
+	await expect(extractText(large.buffer)).rejects.toThrow("Word XML too large");
+});
