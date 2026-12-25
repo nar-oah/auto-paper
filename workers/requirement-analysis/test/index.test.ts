@@ -134,8 +134,13 @@ it("submits only missing, failed and explicitly negative results across concurre
 	await env.DB.batch(
 		existing.map(([status, result], index) =>
 			env.DB.prepare(`INSERT INTO document_analyses (sha256, version, task_id, status, result, updated_at)
-				SELECT sha256, ?, ?, ?, ?, datetime('now', '-25 hours') FROM materials WHERE id = ?`)
-				.bind(ANALYSIS_VERSION, crypto.randomUUID(), status, result, index + 2),
+				SELECT sha256, ?, ?, ?, ?, datetime('now', '-25 hours') FROM materials WHERE id = ?`).bind(
+				ANALYSIS_VERSION,
+				crypto.randomUUID(),
+				status,
+				result,
+				index + 2,
+			),
 		),
 	);
 	const a = simulation();
@@ -154,7 +159,9 @@ it("submits only missing, failed and explicitly negative results across concurre
 });
 
 it("scopes manual analysis to the selected course and shares tasks for identical contents", async () => {
-	await env.DB.prepare("INSERT INTO courses (id, name, last_run_id) VALUES (2, '其他课程', 'run')").run();
+	await env.DB.prepare(
+		"INSERT INTO courses (id, name, last_run_id) VALUES (2, '其他课程', 'run')",
+	).run();
 	await material();
 	await material(docx, 4);
 	await material(docx, 3, 2);
@@ -376,18 +383,23 @@ it("recovers publication failures and abandoned jobs, and handles malformed mess
 	expect(s.run).not.toHaveBeenCalled();
 });
 
-it.each(["/analyses/backfill", bulk, course])("paginates %s by distinct hash within the queue batch limit", async (path) => {
-	await materials(101);
-	const s = simulation();
-	const first = await s.schedule(path);
-	expect(first.queued).toBe(100);
-	expect(first.nextCursor).toBe("64".padStart(64, "0"));
-	expect(await s.schedule(`${path}${path.includes("?") ? "&" : "?"}after=${first.nextCursor}`)).toEqual({
-		queued: 1,
-		nextCursor: null,
-	});
-	expect(s.pending).toHaveLength(101);
-});
+it.each(["/analyses/backfill", bulk, course])(
+	"paginates %s by distinct hash within the queue batch limit",
+	async (path) => {
+		await materials(101);
+		const s = simulation();
+		const first = await s.schedule(path);
+		expect(first.queued).toBe(100);
+		expect(first.nextCursor).toBe("64".padStart(64, "0"));
+		expect(
+			await s.schedule(`${path}${path.includes("?") ? "&" : "?"}after=${first.nextCursor}`),
+		).toEqual({
+			queued: 1,
+			nextCursor: null,
+		});
+		expect(s.pending).toHaveLength(101);
+	},
+);
 
 it("resumes a producer interrupted between its D1 reservation and Queue send", async () => {
 	const { hash } = await material();
