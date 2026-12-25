@@ -23,6 +23,10 @@ type Analysis = {
 type Result<T> = { ok: true; data: T } | { ok: false };
 const base = 'https://requirement-analysis';
 
+export function needsAnalysis(status: Analysis['status'] | 'unavailable') {
+	return status === 'unanalyzed' || status === 'failed';
+}
+
 export async function loadAnalyses() {
 	const response = await env.REQUIREMENT_ANALYSIS.fetch(`${base}/analyses`);
 	const result = await response.json<Result<Analysis[]>>();
@@ -67,8 +71,7 @@ async function* enqueueCourse(courseId: number) {
 	const analyses = await loadAnalyses();
 	const seen = new Set<string>();
 	for (const file of analyses.values()) {
-		if (file.courseId !== courseId || seen.has(file.sha256)) continue;
-		if (file.status !== 'unanalyzed' && file.status !== 'failed') continue;
+		if (file.courseId !== courseId || seen.has(file.sha256) || !needsAnalysis(file.status)) continue;
 		seen.add(file.sha256);
 		const path = `/courses/${courseId}/materials/${file.nodeId}/${file.materialId}/reanalyze`;
 		yield (await enqueue(path)).queued;
@@ -79,8 +82,8 @@ async function* enqueueCourse(courseId: number) {
 let submitting = false;
 
 export const reanalyze = (async ({ request }) => {
-	const form = await request.formData();
-	const targets = form.getAll('target');
+	const form = await request.formData().catch(() => null);
+	const targets = form?.getAll('target') ?? [];
 	const target = targets[0];
 	if (
 		targets.length !== 1 ||

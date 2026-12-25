@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import type { Actions, PageServerLoad } from './$types';
-import { loadAnalyses, reanalyze } from './analysis.server';
+import { loadAnalyses, needsAnalysis, reanalyze } from './analysis.server';
 
 export const actions = { reanalyze } satisfies Actions;
 
@@ -101,12 +101,7 @@ async function loadCourse(course: Course, analyses: Analyses) {
 		syncStatus: course.syncStatus ?? 'queued',
 		candidateCount: course.candidateCount,
 		materials: files,
-		canAnalyze:
-			files?.some(
-				(file) =>
-					file.downloaded &&
-					(file.analysisStatus === 'unanalyzed' || file.analysisStatus === 'failed')
-			) ?? false,
+		canAnalyze: files?.some((file) => file.downloaded && needsAnalysis(file.analysisStatus)) ?? false,
 		analyzing:
 			files?.some(
 				(file) => file.analysisStatus === 'queued' || file.analysisStatus === 'running'
