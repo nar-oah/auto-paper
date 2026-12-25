@@ -1,0 +1,160 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import type { PageData } from './$types';
+	import SyncStatus from './SyncStatus.svelte';
+
+	const colors = [
+		'bg-blue-50 text-blue-600',
+		'bg-violet-50 text-violet-600',
+		'bg-teal-50 text-teal-600',
+		'bg-orange-50 text-orange-600'
+	];
+
+	type Course = NonNullable<PageData['courses']>[number];
+	let { course, index }: { course: Course; index: number } = $props();
+</script>
+
+<article
+	class="min-w-0 flex flex-col rounded-2xl border border-[#e2e8f2] bg-white shadow-[0_3px_12px_#18336406]"
+>
+	<header class="flex items-start gap-3 p-5 sm:p-6">
+		<div
+			class="size-11 flex shrink-0 items-center justify-center rounded-xl {colors[
+				index % colors.length
+			]}"
+		>
+			<svg
+				aria-hidden="true"
+				viewBox="0 0 24 24"
+				width="25"
+				height="25"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.7"
+				stroke-linejoin="round"
+			>
+				<path d="M6 3.5h14v17H6A2 2 0 0 1 4 18.5v-13a2 2 0 0 1 2-2Z" />
+				<path d="M4 18.5a2 2 0 0 1 2-2h14M11 3.5v8l2.5-1.8 2.5 1.8v-8" />
+			</svg>
+		</div>
+		<div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+			<h2 class="m-0 text-lg font-semibold leading-6">{course.name}</h2>
+			<p class="mb-0 mt-1 text-xs text-slate-500 leading-4">课程 ID {course.id}</p>
+		</div>
+		<SyncStatus status={course.syncStatus} />
+	</header>
+	<div class="mx-5 flex flex-1 flex-col border-t border-slate-100 pt-4 sm:mx-6">
+		<h3 class="m-0 flex items-center gap-2 text-sm text-slate-700 font-medium">
+			候选文档
+			<span class="rounded-md bg-slate-100 px-1.5 text-xs text-slate-600 font-semibold leading-5">
+				{course.candidateCount}
+			</span>
+		</h3>
+		{#if course.materials === null}
+			<p class="my-auto py-6 text-center text-sm text-red-700">文档列表加载失败，请刷新重试</p>
+		{:else if course.materials.length === 0}
+			<p class="my-auto flex items-center justify-center gap-2 py-7 text-sm text-slate-500">
+				<svg
+					aria-hidden="true"
+					width="20"
+					height="20"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.6"
+					stroke-linejoin="round"
+				>
+					<path
+						d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"
+					/>
+				</svg>
+				暂无候选文档
+			</p>
+		{:else}
+			<ul class="my-2 max-h-64 list-none overflow-y-auto p-0">
+				{#each course.materials as file (`${file.nodeId}:${file.id}`)}
+					<li class="flex items-center gap-3 py-2.5">
+						<svg
+							aria-hidden="true"
+							class="shrink-0"
+							width="27"
+							height="32"
+							viewBox="0 0 27 32"
+							fill="none"
+						>
+							<path
+								d="M6 1h11l8 8v20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2"
+								fill="#EDF4FF"
+								stroke="#ADC9FA"
+							/>
+							<path d="M17 1v6a2 2 0 0 0 2 2h6" fill="#C6DDFF" stroke="#ADC9FA" />
+							<rect y="12" width="18" height="15" rx="3" fill="#3775EA" />
+							<path
+								d="m4.5 16 2 7L9 16l2.5 7 2-7"
+								stroke="white"
+								stroke-width="1.6"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+						</svg>
+						<div class="min-w-0 flex-1">
+							<div class="text-sm leading-5 [overflow-wrap:anywhere]">{file.name}</div>
+							<div class="mt-1 flex items-center gap-2 text-xs text-slate-500 leading-4">
+								{file.extension.toUpperCase()}
+								<span class="size-0.75 rounded-full bg-slate-300"></span>
+								{#if file.downloaded}
+									已下载
+								{:else}
+									<span class="text-red-700">下载失败</span>
+								{/if}
+							</div>
+						</div>
+						{#if file.downloaded}
+							<a
+								href={resolve('/courses/[id]/materials/[nodeId]/[materialId]/file', {
+									id: String(course.id),
+									nodeId: String(file.nodeId),
+									materialId: String(file.id)
+								})}
+								data-sveltekit-reload
+								aria-label={`下载原件：${file.name}`}
+								title="下载原件"
+								class="size-9 flex shrink-0 items-center justify-center rounded-lg text-blue-600 transition-colors hover:bg-blue-50 focus-visible:outline-blue-600"
+							>
+								<svg
+									aria-hidden="true"
+									width="19"
+									height="19"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.8"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								>
+									<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+								</svg>
+							</a>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</div>
+	<footer class="flex items-center gap-1.5 px-5 pb-5 text-xs text-slate-500 tabular-nums sm:px-6">
+		<svg
+			aria-hidden="true"
+			width="14"
+			height="14"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.8"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+		>
+			<circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+		</svg>
+		更新于 {course.updatedAt}
+	</footer>
+</article>
