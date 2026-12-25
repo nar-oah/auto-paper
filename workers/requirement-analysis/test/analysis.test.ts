@@ -16,11 +16,11 @@ function completion(content: string, finish_reason = "stop") {
 	return { choices: [{ message: { content }, finish_reason }] };
 }
 
-function mockAI(model: string = env.ANALYSIS_MODEL) {
+function mockAI() {
 	type Input = { messages: Array<{ role: string; content: string }> };
-	const run =
-		vi.fn<(id: string, input: Input, options: AiOptions) => Promise<Record<string, unknown>>>();
-	const bindings = { ...env, AI: Object.assign({}, env.AI, { run }), ANALYSIS_MODEL: model };
+	type Output = { choices: ReadonlyArray<object> } | { response: object };
+	const run = vi.fn<(id: string, input: Input, options: AiOptions) => Promise<Output>>();
+	const bindings = { ...env, AI: Object.assign({}, env.AI, { run }) };
 	return { bindings, run };
 }
 
@@ -92,7 +92,9 @@ it("sends the verbatim attachment separately from the instructions and preserves
 
 it("accepts a configured model and leaves unspecified fields empty for self-selected topics", async () => {
 	const model = "@cf/test/other";
-	const { bindings, run } = mockAI(model);
+	const { bindings, run } = mockAI();
+	// Generated Env types narrow text bindings to their configured literal.
+	Object.defineProperty(bindings, "ANALYSIS_MODEL", { value: model });
 	const text = "可自拟题目，围绕城市更新撰写课程论文。";
 	const result = { requirement: { ...unspecified, requirements: [text] } };
 	run.mockResolvedValueOnce({ response: result });

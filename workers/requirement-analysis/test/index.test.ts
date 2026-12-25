@@ -15,11 +15,15 @@ const requirement = {
 	submissionRecipient: "李老师",
 	submissionTime: "2026年12月31日 18:30 前",
 };
-const output = { choices: [{ message: { content: JSON.stringify({ requirement }) }, finish_reason: "stop" }] };
+const output = {
+	choices: [{ message: { content: JSON.stringify({ requirement }) }, finish_reason: "stop" }],
+};
 
 beforeEach(async () => {
 	await env.DB.batch([
-		env.DB.prepare("INSERT INTO sync_runs (id, status, catalog_ready) VALUES ('run', 'succeeded', 1)"),
+		env.DB.prepare(
+			"INSERT INTO sync_runs (id, status, catalog_ready) VALUES ('run', 'succeeded', 1)",
+		),
 		env.DB.prepare("INSERT INTO courses (id, name, last_run_id) VALUES (1, '课程', 'run')"),
 	]);
 });
@@ -32,7 +36,9 @@ async function material(bytes = docx, id = 3) {
 		`INSERT OR REPLACE INTO materials (course_id, node_id, node_name, id, name, file_name, upload_path,
 			extension, r2_key, sha256, status, last_run_id)
 		 VALUES (1, 2, '资料', ?, '课件', '要求', 'private', ?, ?, ?, 'downloaded', 'run')`,
-	).bind(id, bytes === doc ? "doc" : "docx", key, hash).run();
+	)
+		.bind(id, bytes === doc ? "doc" : "docx", key, hash)
+		.run();
 	return { key, hash };
 }
 
@@ -43,7 +49,8 @@ function simulation() {
 	});
 	const run = vi.fn<() => Promise<unknown>>(async () => output);
 	const bindings = { ...env, AI: { run }, ANALYSIS_QUEUE: { sendBatch } } as unknown as Env;
-	const request = (path: string, method = "POST") => worker.fetch(new Request("https://internal" + path, { method }), bindings);
+	const request = (path: string, method = "POST") =>
+		worker.fetch(new Request("https://internal" + path, { method }), bindings);
 	async function schedule(path = "/analyses/backfill") {
 		const response = await request(path);
 		expect(response.status).toBe(202);
@@ -92,7 +99,7 @@ it("shares a single validated result across identical attachments and ignores du
 	const task = s.pending.shift();
 	const running: Array<unknown> = [];
 	s.run.mockImplementationOnce(async () => {
-		running.push(...await s.list());
+		running.push(...(await s.list()));
 		return output;
 	});
 	expect(await s.deliver(task)).toEqual([]);
@@ -100,13 +107,29 @@ it("shares a single validated result across identical attachments and ignores du
 	expect(await s.deliver(task, 2)).toEqual([]);
 	expect(await s.deliver(task, 1, true)).toEqual([]);
 	expect(s.run).toHaveBeenCalledTimes(1);
-	expect(s.run).toHaveBeenCalledWith("@cf/google/gemma-4-26b-a4b-it", expect.objectContaining({
-		messages: [expect.any(Object), { role: "user", content: expect.stringContaining("参考文献至少 8 篇。") }],
-	}), expect.any(Object));
+	expect(s.run).toHaveBeenCalledWith(
+		"@cf/google/gemma-4-26b-a4b-it",
+		expect.objectContaining({
+			messages: [
+				expect.any(Object),
+				{ role: "user", content: expect.stringContaining("参考文献至少 8 篇。") },
+			],
+		}),
+		expect.any(Object),
+	);
 	const rows = await s.list();
-	expect(rows).toMatchObject([3, 4].map((materialId) => ({
-		courseId: 1, nodeId: 2, materialId, sha256: hash, status: "succeeded", attempts: 1, error: null, requirement,
-	})));
+	expect(rows).toMatchObject(
+		[3, 4].map((materialId) => ({
+			courseId: 1,
+			nodeId: 2,
+			materialId,
+			sha256: hash,
+			status: "succeeded",
+			attempts: 1,
+			error: null,
+			requirement,
+		})),
+	);
 	expect(JSON.stringify(rows)).not.toMatch(/private|requirements\/|taskId/);
 	expect((await s.schedule()).queued).toBe(0);
 	expect((await s.schedule("/analyses/retry")).queued).toBe(0);
@@ -140,7 +163,9 @@ it("drops obsolete hashes and never attaches a previous version or catalog to th
 	await s.schedule();
 	const { hash } = await material();
 	await env.DB.prepare(`INSERT INTO document_analyses (version, task_id, sha256, status, result)
-		VALUES (?, ?, ?, 'succeeded', ?)`).bind(ANALYSIS_VERSION - 1, crypto.randomUUID(), hash, JSON.stringify({ requirement })).run();
+		VALUES (?, ?, ?, 'succeeded', ?)`)
+		.bind(ANALYSIS_VERSION - 1, crypto.randomUUID(), hash, JSON.stringify({ requirement }))
+		.run();
 	expect(await s.deliver()).toEqual([]);
 	expect(s.run).not.toHaveBeenCalled();
 	expect(await s.list()).toMatchObject([{ sha256: hash, status: "unanalyzed", requirement: null }]);
@@ -149,7 +174,9 @@ it("drops obsolete hashes and never attaches a previous version or catalog to th
 	expect(await s.list()).toEqual([]);
 	expect((await s.request(reanalyze)).status).toBe(404);
 	await env.DB.prepare("UPDATE materials SET status = 'downloaded'").run();
-	await env.DB.prepare("INSERT INTO sync_runs (id, status, catalog_ready) VALUES ('new', 'running', 1)").run();
+	await env.DB.prepare(
+		"INSERT INTO sync_runs (id, status, catalog_ready) VALUES ('new', 'running', 1)",
+	).run();
 	expect(await s.list()).toEqual([]);
 	expect((await s.schedule()).queued).toBe(0);
 	expect(await s.deliver()).toEqual([]);
@@ -183,7 +210,9 @@ it("retries a missing object and temporary model overload, then clears errors", 
 	expect(await s.deliver(task, 2)).toEqual([30]);
 	expect(await s.list()).toMatchObject([{ status: "queued", error: "AI_BUSY" }]);
 	expect(await s.deliver(task, 3)).toEqual([]);
-	expect(await s.list()).toMatchObject([{ status: "succeeded", attempts: 3, error: null, requirement }]);
+	expect(await s.list()).toMatchObject([
+		{ status: "succeeded", attempts: 3, error: null, requirement },
+	]);
 });
 
 it("keeps invalid model output retryable until dead-letter delivery and permits explicit retry", async () => {
@@ -196,7 +225,9 @@ it("keeps invalid model output retryable until dead-letter delivery and permits 
 		expect(await s.deliver(task, attempt)).toHaveLength(1);
 	}
 	expect(await s.deliver(task, 1, true)).toEqual([]);
-	expect(await s.list()).toMatchObject([{ status: "failed", error: "AI_RESPONSE", attempts: 4, requirement: null }]);
+	expect(await s.list()).toMatchObject([
+		{ status: "failed", error: "AI_RESPONSE", attempts: 4, requirement: null },
+	]);
 	expect((await s.schedule()).queued).toBe(0);
 	expect((await s.schedule("/analyses/retry")).queued).toBe(1);
 	s.run.mockResolvedValueOnce(output);
@@ -210,7 +241,9 @@ it("marks quota exhaustion as terminal without leaking the model error or consum
 	await s.schedule();
 	s.run.mockRejectedValueOnce(Object.assign(new Error("private"), { internalCode: 3036 }));
 	expect(await s.deliver()).toEqual([]);
-	expect(await s.list()).toMatchObject([{ status: "failed", error: "AI_QUOTA", requirement: null }]);
+	expect(await s.list()).toMatchObject([
+		{ status: "failed", error: "AI_QUOTA", requirement: null },
+	]);
 	expect((await s.schedule("/analyses/retry")).queued).toBe(1);
 });
 
@@ -223,7 +256,9 @@ it("recovers publication failures and abandoned jobs, and handles malformed mess
 	expect(await response.json()).toEqual({ ok: false, error: { code: "QUEUE_SEND" } });
 	expect(await s.list()).toMatchObject([{ status: "failed", error: "QUEUE_SEND" }]);
 	expect((await s.schedule()).queued).toBe(1);
-	await env.DB.prepare("UPDATE document_analyses SET updated_at = datetime('now', '-25 hours')").run();
+	await env.DB.prepare(
+		"UPDATE document_analyses SET updated_at = datetime('now', '-25 hours')",
+	).run();
 	expect((await s.schedule()).queued).toBe(1);
 	expect(await s.deliver()).toEqual([]);
 	expect(await s.deliver({ taskId: "invalid" })).toEqual([]);
@@ -236,11 +271,16 @@ it("paginates the backfill by distinct hash within the queue batch limit", async
 	await env.DB.prepare(`INSERT INTO materials (course_id, node_id, node_name, id, name, file_name, upload_path,
 		extension, r2_key, sha256, status, last_run_id)
 		SELECT 1, 2, '资料', value, '课件', '文件', 'private', 'doc', 'file', printf('%064x',value), 'downloaded', 'run'
-		FROM json_each(?)`).bind(JSON.stringify(Array.from({ length: 101 }, (_, i) => i + 1))).run();
+		FROM json_each(?)`)
+		.bind(JSON.stringify(Array.from({ length: 101 }, (_, i) => i + 1)))
+		.run();
 	const s = simulation();
 	const first = await s.schedule();
 	expect(first.queued).toBe(100);
 	expect(first.nextCursor).toBe("64".padStart(64, "0"));
-	expect(await s.schedule(`/analyses/backfill?after=${first.nextCursor}`)).toEqual({ queued: 1, nextCursor: null });
+	expect(await s.schedule(`/analyses/backfill?after=${first.nextCursor}`)).toEqual({
+		queued: 1,
+		nextCursor: null,
+	});
 	expect(s.pending).toHaveLength(101);
 });
