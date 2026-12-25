@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { documentAnalysis } from "./analysis";
-import { ANALYSIS_VERSION, type Candidate, downloaded, rescheduleWhen, schedule } from "./schedule";
+import { ANALYSIS_VERSION, downloaded, rescheduleWhen, schedule } from "./schedule";
+import type { Candidate } from "./schedule";
 
 const id = z
 	.string()
@@ -11,6 +12,11 @@ const fileIds = z.tuple([id, id, id]);
 const current = `FROM (SELECT m.course_id AS courseId, m.node_id AS nodeId, m.id AS materialId, m.sha256
 	${downloaded}) d LEFT JOIN document_analyses a ON a.sha256 = d.sha256 AND a.version = ?`;
 const pageSize = 100;
+const pages = new Map<string, keyof typeof rescheduleWhen>([
+	["/analyses/reanalyze", "reanalyze"],
+	["/analyses/backfill", "backfill"],
+	["/analyses/retry", "retry"],
+]);
 
 function success(data: unknown, status = 200) {
 	return Response.json({ ok: true, data }, { status, headers: { "Cache-Control": "no-store" } });
@@ -109,23 +115,14 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 				: failure(405, "METHOD_NOT_ALLOWED", "GET");
 		}
 		const file = /^\/courses\/([^/]+)\/materials\/([^/]+)\/([^/]+)\/reanalyze$/.exec(pathname);
-		const source =
-			pathname === "/analyses/reanalyze"
-				? "reanalyze"
-				: pathname === "/analyses/backfill"
-					? "backfill"
-					: pathname === "/analyses/retry"
-						? "retry"
-						: null;
-		if (!file && !source) {
-			return failure(404, "NOT_FOUND");
-		}
-		if (request.method !== "POST") {
+		const source = pages.get(pathname);
+		if ((file || source) && request.method !== "POST") {
 			return failure(405, "METHOD_NOT_ALLOWED", "POST");
 		}
-		return source
-			? await enqueuePage(env, source, searchParams)
-			: await reanalyzeFile(env, file!.slice(1));
+		if (file) {
+			return await reanalyzeFile(env, file.slice(1));
+		}
+		return source ? await enqueuePage(env, source, searchParams) : failure(404, "NOT_FOUND");
 	} catch (error) {
 		const message = error instanceof Error ? error.message : "";
 		const missing = /no such table: (?:main\.)?document_analyses\b/i.test(message);

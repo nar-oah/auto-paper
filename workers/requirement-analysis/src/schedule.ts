@@ -46,10 +46,10 @@ function candidates(selection: Selection) {
 	// Recheck membership inside the write, even if another course still references the hash.
 	// A page must not retry a replacement that already finished while this request was waiting.
 	return {
-		sql: `SELECT value->>'sha256', ?, value->>'taskId', 'queued' FROM json_each(?)
+		sql: `SELECT value->>'sha256', ?1, value->>'taskId', 'queued' FROM json_each(?2)
 			WHERE EXISTS (SELECT 1 ${downloaded} AND m.sha256 = value->>'sha256'
-				AND (? IS NULL OR m.course_id = ?))`,
-		args: [JSON.stringify(jobs), courseId, courseId],
+				AND (?3 IS NULL OR m.course_id = ?3))`,
+		args: [JSON.stringify(jobs), courseId],
 		replace: sync
 			? recover
 			: `(${rescheduleWhen[selection.source]}) AND task_id IN
