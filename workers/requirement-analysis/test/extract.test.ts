@@ -27,7 +27,11 @@ it("preserves Chinese across DOCX chunk boundaries and includes table cells and 
 });
 
 it("rejects missing, unsupported, and corrupt Word data", async () => {
-	for (const bytes of [new ArrayBuffer(0), new TextEncoder().encode("not Word").buffer, docx.slice(0, 64)]) {
+	for (const bytes of [
+		new ArrayBuffer(0),
+		new TextEncoder().encode("not Word").buffer,
+		docx.slice(0, 64),
+	]) {
 		await expect(extractText(bytes)).rejects.toThrow();
 	}
 });
