@@ -3,7 +3,7 @@ import { bindings } from 'cf/config';
 
 export default {
 	worker: {
-		name: 'web',
+		name: 'auto-paper-web',
 		compatibilityDate: '2026-12-17',
 		observability: {
 			enabled: true
