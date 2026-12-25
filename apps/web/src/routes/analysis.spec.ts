@@ -2,6 +2,7 @@ import { render } from 'svelte/server';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { load } from './+page.server';
 import type { PageServerLoadEvent } from './$types';
+import Page from './+page.svelte';
 import CourseCard from './CourseCard.svelte';
 
 // The SvelteKit adapter reads its platform proxy when cloudflare:workers is imported.
@@ -155,4 +156,42 @@ it('keeps downloads available when the analysis service fails', async () => {
 	expect(html).toContain('分析结果加载失败');
 	expect(html).toContain('/courses/1/materials/2/3/file');
 	expect(html).not.toContain('未发现论文要求');
+	expect(html).toMatch(/<button[^>]*name="target"[^>]*disabled/);
+});
+
+it.each([
+	['unanalyzed', true, false],
+	['failed', true, false],
+	['queued', false, true],
+	['running', false, true],
+	['succeeded', false, false]
+])('renders both actions and the correct refresh state for %s', async (status, enabled, pending) => {
+	analysis.mockResolvedValue(
+		ok([found, { ...found, materialId: 4, status, requirement: null }])
+	);
+	const data = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
+	const { body } = await render(Page, { props: { data, params: {}, form: null } });
+	expect(body).toContain('action="?/reanalyze"');
+	expect(body).toContain('重新分析全部课程');
+	expect(body).toContain('重新分析</button>');
+	const buttons = body.match(/<button[^>]+name="target"[^>]*>/g);
+	expect(buttons).toHaveLength(2);
+	expect(buttons?.[0]).toContain('value="all"');
+	expect(buttons?.[1]).toContain('value="1"');
+	expect(buttons?.map((button) => !button.includes('disabled="') && !button.includes(' disabled '))).toEqual([enabled, enabled]);
+	expect(body.includes('结果将自动刷新')).toBe(pending);
+});
+
+it('shows partial submission feedback on the selected course and blocks overlapping actions', async () => {
+	analysis.mockResolvedValue(ok([{ ...found, status: 'failed', requirement: null }]));
+	const { courses } = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
+	if (!courses?.length) throw new Error('Missing course');
+	const props = { course: courses[0], index: 0 };
+	const pending = await render(CourseCard, { props: { ...props, submitting: '1', busy: true } });
+	expect(pending.body).toContain('正在提交…');
+	expect(pending.body).toMatch(/<button[^>]*name="target"[^>]* disabled\b/);
+	const feedback = { target: '1', queued: 1, error: '提交未完成' };
+	const result = await render(CourseCard, { props: { ...props, feedback } });
+	expect(result.body).toContain('已提交 1 个分析任务');
+	expect(result.body).toContain(feedback.error);
 });
