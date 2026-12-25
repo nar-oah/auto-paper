@@ -69,17 +69,18 @@ function modelError(error: unknown) {
 	return new AnalysisError(code === 3040 ? "AI_BUSY" : "AI_UNAVAILABLE", true);
 }
 
+function normalizeNumbers(value: string) {
+	return value.normalize("NFKC").replaceAll(/(\d),(?=\d{3}(?!\d))/g, "$1");
+}
+
 // Check explicit writing constraints, without requiring incidental numbers from layout
 // instructions, numbered headings or examples to appear in a summary.
 function missingLimit(text: string, requirements: Array<string>) {
-	function normalize(value: string) {
-		return value.normalize("NFKC").replaceAll(/(\d),(?=\d{3}(?!\d))/g, "$1");
-	}
 	const numbers = /\d+(?:\.\d+)?/g;
-	const present = new Set(normalize(requirements.join("\n")).match(numbers)?.map(Number));
+	const present = new Set(normalizeNumbers(requirements.join("\n")).match(numbers)?.map(Number));
 	const constraints =
-		/(?:字数|正文|全文|参考文献|查重率|重复率|文字复制比|任选)[^\d\n。;，,]{0,12}\d+(?:\.\d+)?(?:\s*[-–—~至到]\s*\d+(?:\.\d+)?)?\s*(?:万?字(?!号)|篇|%|题)/g;
-	for (const [constraint] of normalize(text).matchAll(constraints)) {
+		/(?:字数|正文|全文|参考文献|查重率|重复率|文字复制比|任选)[^\d\n。;，,]{0,12}\d+(?:\.\d+)?(?:\s*[-–—~至到]\s*\d+(?:\.\d+)?)?\s*(?:万?字(?![号符体宽])|篇|%|题)/g;
+	for (const [constraint] of normalizeNumbers(text).matchAll(constraints)) {
 		if (constraint.match(numbers)?.some((item) => !present.has(Number(item)))) {
 			return true;
 		}
