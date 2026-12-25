@@ -13,7 +13,13 @@
 	];
 
 	type Course = NonNullable<PageData['courses']>[number];
-	let { course, index, busy = false, submitting = null, feedback = null }: {
+	let {
+		course,
+		index,
+		busy = false,
+		submitting = null,
+		feedback = null
+	}: {
 		course: Course;
 		index: number;
 		busy?: boolean;
@@ -181,7 +187,9 @@
 			</ul>
 		{/if}
 	</div>
-	<footer class="flex flex-wrap items-center gap-1.5 px-5 pb-5 text-xs text-slate-500 tabular-nums sm:px-6">
+	<footer
+		class="flex flex-wrap items-center gap-1.5 px-5 pb-5 text-xs text-slate-500 tabular-nums sm:px-6"
+	>
 		<svg
 			aria-hidden="true"
 			width="14"

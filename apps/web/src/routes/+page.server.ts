@@ -101,8 +101,16 @@ async function loadCourse(course: Course, analyses: Analyses) {
 		syncStatus: course.syncStatus ?? 'queued',
 		candidateCount: course.candidateCount,
 		materials: files,
-		canAnalyze: files?.some((file) => file.downloaded && (file.analysisStatus === 'unanalyzed' || file.analysisStatus === 'failed')) ?? false,
-		analyzing: files?.some((file) => file.analysisStatus === 'queued' || file.analysisStatus === 'running') ?? false,
+		canAnalyze:
+			files?.some(
+				(file) =>
+					file.downloaded &&
+					(file.analysisStatus === 'unanalyzed' || file.analysisStatus === 'failed')
+			) ?? false,
+		analyzing:
+			files?.some(
+				(file) => file.analysisStatus === 'queued' || file.analysisStatus === 'running'
+			) ?? false,
 		requirementCount: files?.filter((file) => file.requirement).length ?? 0
 	};
 }

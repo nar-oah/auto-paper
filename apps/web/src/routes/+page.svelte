@@ -60,12 +60,20 @@
 
 <div class="min-h-screen bg-[#f5f8fd] text-[#192641]">
 	<header class="border-b border-[#e2e9f5] bg-white">
-		<div class="mx-auto min-h-16 max-w-[1264px] flex flex-wrap items-center gap-3 px-4 py-3 sm:min-h-18 sm:px-8">
+		<div
+			class="mx-auto min-h-16 max-w-[1264px] flex flex-wrap items-center gap-3 px-4 py-3 sm:min-h-18 sm:px-8"
+		>
 			<div class="mr-auto flex items-center gap-2 text-xl font-bold tracking-tight">
 				<img src={logo} alt="" width="36" height="36" />
 				Auto Paper
 			</div>
-			<form id="reanalyze" method="POST" action="?/reanalyze" use:enhance={submit} class="order-last w-full sm:order-none sm:w-auto">
+			<form
+				id="reanalyze"
+				method="POST"
+				action="?/reanalyze"
+				use:enhance={submit}
+				class="order-last w-full sm:order-none sm:w-auto"
+			>
 				<button
 					type="submit"
 					name="target"

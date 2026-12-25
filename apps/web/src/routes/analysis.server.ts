@@ -26,7 +26,8 @@ const base = 'https://requirement-analysis';
 export async function loadAnalyses() {
 	const response = await env.REQUIREMENT_ANALYSIS.fetch(`${base}/analyses`);
 	const result = await response.json<Result<Analysis[]>>();
-	if (!response.ok || !result.ok || !Array.isArray(result.data)) throw new Error('分析结果加载失败');
+	if (!response.ok || !result.ok || !Array.isArray(result.data))
+		throw new Error('分析结果加载失败');
 	return new Map(
 		result.data.map((row) => [`${row.courseId}:${row.nodeId}:${row.materialId}:${row.sha256}`, row])
 	);
@@ -35,7 +36,12 @@ export async function loadAnalyses() {
 async function enqueue(path: string) {
 	const response = await env.REQUIREMENT_ANALYSIS.fetch(base + path, { method: 'POST' });
 	const result = await response.json<Result<{ queued: number; nextCursor?: string | null }>>();
-	if (!response.ok || !result.ok || !Number.isSafeInteger(result.data.queued) || result.data.queued < 0)
+	if (
+		!response.ok ||
+		!result.ok ||
+		!Number.isSafeInteger(result.data.queued) ||
+		result.data.queued < 0
+	)
 		throw new Error('提交分析失败');
 	return result.data;
 }
