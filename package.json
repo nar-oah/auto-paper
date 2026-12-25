@@ -5,9 +5,9 @@
   "main": "index.js",
   "private": true,
   "scripts": {
-    "dev:web": "pnpm --filter ./apps/web dev",
-    "dev:sync": "pnpm --filter ./workers/course-sync dev",
-    "dev:analysis": "pnpm --filter ./workers/requirement-analysis dev",
+    "dev:web": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.wrangler/registry}\" pnpm --filter ./apps/web dev",
+    "dev:sync": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.wrangler/registry}\" pnpm --filter ./workers/course-sync dev",
+    "dev:analysis": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.wrangler/registry}\" pnpm --filter ./workers/requirement-analysis dev",
     "check": "pnpm -r run check && pnpm --dir apps/web run lint",
     "test": "pnpm --dir apps/web run test && pnpm --dir workers/course-sync exec vitest run && pnpm run test:analysis",
     "test:analysis": "pnpm --dir workers/requirement-analysis run test --run",
