@@ -104,7 +104,7 @@ it('reports confirmed progress without leaking errors or replaying a failed POST
 	const result = await submit('1');
 	expect(result).toMatchObject({
 		status: 502,
-		data: { target: '1', queued: 1, error: expect.stringContaining('任务入队失败') }
+		data: { target: '1', queued: 1, error: '任务入队失败，请刷新查看状态后重试。' }
 	});
 	expect(JSON.stringify(result)).not.toContain('private');
 	expect(analysis).toHaveBeenCalledTimes(2);
@@ -126,7 +126,11 @@ it('explains when the analysis schema is missing', async () => {
 	);
 	expect(await submit('all')).toMatchObject({
 		status: 502,
-		data: { target: 'all', queued: 0, error: expect.stringContaining('完成数据库迁移') }
+		data: {
+			target: 'all',
+			queued: 0,
+			error: '论文分析数据表尚未初始化，请联系管理员完成数据库迁移。'
+		}
 	});
 });
 

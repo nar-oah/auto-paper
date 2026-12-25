@@ -430,3 +430,81 @@ it("manually replaces only the hash of the material currently at the requested I
 		{ materialId: 4, status: "succeeded", requirement },
 	]);
 });
+
+it("rechecks the course and the selected task ID when a page becomes stale", async () => {
+	const { hash } = await material();
+	const s = simulation();
+	const stale = {
+		source: "reanalyze" as const,
+		courseId: 1,
+		files: [{ sha256: hash, previousTaskId: null }],
+	};
+	await env.DB.prepare(
+		"INSERT INTO courses (id, name, last_run_id) VALUES (2, '其他课程', 'run')",
+	).run();
+	await material(docx, 3, 2);
+	await env.DB.prepare("DELETE FROM materials WHERE course_id = 1").run();
+	expect(await publish(s.bindings, stale)).toBe(0);
+	await material();
+	await s.schedule(course);
+	s.run.mockResolvedValueOnce({ response: { requirement: null } });
+	await s.deliver();
+	// A faster caller already submitted the same file and got another negative result.
+	expect(await publish(s.bindings, stale)).toBe(0);
+	expect(s.sendBatch).toHaveBeenCalledTimes(1);
+	expect((await s.schedule(course)).queued).toBe(1);
+});
+
+it("isolates invalid stored results without treating missing fields as explicit negatives", async () => {
+	using log = vi.spyOn(console, "error").mockImplementation(() => {});
+	await materials(3);
+	await env.DB.batch(
+		[{ requirement }, { unrelated: "private" }, { requirement: null, legacy: "private" }].map(
+			(result, index) =>
+				env.DB.prepare(`INSERT INTO document_analyses (sha256, version, task_id, status, result)
+					SELECT sha256, ?, ?, 'succeeded', ? FROM materials WHERE id = ?`).bind(
+					ANALYSIS_VERSION,
+					crypto.randomUUID(),
+					JSON.stringify(result),
+					index + 1,
+				),
+		),
+	);
+	const s = simulation();
+	const rows = await s.list();
+	expect(rows).toMatchObject([
+		{ status: "succeeded", requirement },
+		{ status: "unavailable", error: "INVALID_RESULT", requirement: null },
+		{ status: "unavailable", error: "INVALID_RESULT", requirement: null },
+	]);
+	expect(log).toHaveBeenCalledWith("Invalid analysis result", {
+		courseId: 1,
+		nodeId: 2,
+		materialId: 2,
+	});
+	expect(JSON.stringify([rows, log.mock.calls])).not.toContain("private");
+	expect((await s.schedule(bulk)).queued).toBe(0);
+});
+
+it("identifies the missing D1 migration on both reads and submissions without returning SQL", async () => {
+	using log = vi.spyOn(console, "error").mockImplementation(() => {});
+	await env.DB.prepare("DROP TABLE document_analyses").run();
+	const s = simulation();
+	for (const response of [await s.request("/analyses", "GET"), await s.request(course)]) {
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({
+			ok: false,
+			error: { code: "ANALYSIS_SCHEMA_MISSING" },
+		});
+	}
+	expect(log).toHaveBeenCalledWith(
+		"Analysis request failed",
+		expect.objectContaining({
+			method: "GET",
+			pathname: "/analyses",
+			code: "ANALYSIS_SCHEMA_MISSING",
+			migration: "0002_requirement_analysis.sql",
+		}),
+	);
+	expect(s.sendBatch).not.toHaveBeenCalled();
+});
