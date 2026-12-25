@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { PageData } from './$types';
+	import type { ActionData, PageData } from './$types';
+	import AnalysisFeedback from './AnalysisFeedback.svelte';
 	import RequirementDetails from './RequirementDetails.svelte';
 	import SyncStatus from './SyncStatus.svelte';
 
@@ -12,7 +13,13 @@
 	];
 
 	type Course = NonNullable<PageData['courses']>[number];
-	let { course, index }: { course: Course; index: number } = $props();
+	let { course, index, busy = false, submitting = null, feedback = null }: {
+		course: Course;
+		index: number;
+		busy?: boolean;
+		submitting?: string | null;
+		feedback?: ActionData;
+	} = $props();
 </script>
 
 <article
@@ -174,7 +181,7 @@
 			</ul>
 		{/if}
 	</div>
-	<footer class="flex items-center gap-1.5 px-5 pb-5 text-xs text-slate-500 tabular-nums sm:px-6">
+	<footer class="flex flex-wrap items-center gap-1.5 px-5 pb-5 text-xs text-slate-500 tabular-nums sm:px-6">
 		<svg
 			aria-hidden="true"
 			width="14"
@@ -189,5 +196,21 @@
 			<circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
 		</svg>
 		更新于 {course.updatedAt}
+		<button
+			type="submit"
+			form="reanalyze"
+			name="target"
+			value={course.id}
+			disabled={busy || !course.canAnalyze}
+			title="仅分析未分析或分析失败的文档"
+			class="ml-auto shrink-0 cursor-pointer rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-sm text-blue-700 font-medium leading-5 transition-colors hover:bg-blue-50 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+		>
+			{submitting === String(course.id) ? '正在提交…' : '重新分析'}
+		</button>
+		<div class="w-full leading-5 empty:hidden" aria-live="polite">
+			{#if feedback?.target === String(course.id)}
+				<AnalysisFeedback {feedback} />
+			{/if}
+		</div>
 	</footer>
 </article>
