@@ -111,6 +111,7 @@ it("rejects invalid or ambiguous manual scopes and cursors without submitting al
 	for (const query of [
 		"courseId=",
 		"courseId=0",
+		"course=1",
 		"courseId=01",
 		"courseId=9007199254740992",
 		"courseId=1&courseId=2",
@@ -288,6 +289,7 @@ it("drops obsolete hashes and never attaches a previous version or catalog to th
 	expect(await s.list()).toEqual([]);
 	expect((await s.schedule(course)).queued).toBe(0);
 	expect((await s.request(reanalyze)).status).toBe(404);
+	expect((await s.schedule(bulk)).queued).toBe(0);
 	await env.DB.prepare("UPDATE materials SET status = 'downloaded'").run();
 	await env.DB.prepare(
 		"INSERT INTO sync_runs (id, status, catalog_ready) VALUES ('new', 'running', 1)",

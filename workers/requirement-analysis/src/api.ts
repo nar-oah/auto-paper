@@ -34,7 +34,11 @@ type AnalysisRow = {
 	courseId: number;
 	nodeId: number;
 	materialId: number;
+	sha256: string;
 	status: string;
+	error: string | null;
+	attempts: number | null;
+	updatedAt: string | null;
 	result: string | null;
 };
 
