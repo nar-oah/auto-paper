@@ -141,11 +141,11 @@ it("submits only missing, failed and explicitly negative results across concurre
 	const a = simulation();
 	const b = simulation();
 	const counts = await Promise.all([a.schedule(course), b.schedule(bulk)]);
-	expect(counts.map(({ queued }) => queued).sort()).toEqual([0, 3]);
+	expect(counts.map(({ queued }) => queued).sort((x, y) => x - y)).toEqual([0, 3]);
 	expect([...a.pending, ...b.pending]).toHaveLength(3);
 	expect(await a.list()).toMatchObject([
 		{ status: "queued" },
-		{ status: "queued", result: undefined },
+		{ status: "queued", error: null },
 		{ status: "queued", requirement: null },
 		{ status: "succeeded", requirement },
 		{ status: "queued" },
@@ -177,7 +177,8 @@ it("protects an unpublished manual reservation from another Worker and course sy
 	const first = simulation();
 	const other = simulation();
 	const counts: Array<number> = [];
-	first.sendBatch.mockImplementationOnce(async () => {
+	first.sendBatch.mockImplementationOnce(async ([message]) => {
+		first.pending.push(message.body);
 		const [all, sync] = await Promise.all([
 			other.schedule(bulk),
 			publish(other.bindings, { source: "sync", hashes: [hash] }),
@@ -188,7 +189,7 @@ it("protects an unpublished manual reservation from another Worker and course sy
 	expect(counts).toEqual([0, 0]);
 	expect(other.sendBatch).not.toHaveBeenCalled();
 	expect(await env.DB.prepare("SELECT task_id AS taskId FROM document_analyses").first()).toEqual(
-		first.sendBatch.mock.calls[0][0][0].body,
+		first.pending[0],
 	);
 });
 
@@ -275,6 +276,7 @@ it("drops obsolete hashes and never attaches a previous version or catalog to th
 	expect(s.run).not.toHaveBeenCalled();
 	expect(await s.list()).toMatchObject([{ sha256: hash, status: "unanalyzed", requirement: null }]);
 	expect((await s.schedule()).queued).toBe(1);
+	await material(doc, 4);
 	await env.DB.prepare("UPDATE materials SET status = 'failed'").run();
 	expect(await s.list()).toEqual([]);
 	expect((await s.schedule(course)).queued).toBe(0);
