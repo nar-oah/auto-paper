@@ -16,17 +16,18 @@ function simulation() {
 	const pending: Work[] = [];
 	const send = vi.fn(async (body: Work) => { pending.push(body); });
 	const sendBatch = vi.fn(async (items: { body: Work }[]) => { pending.push(...items.map(({ body }) => body)); });
+	const sendAnalysis = vi.fn(async (_items: { body: { taskId: string } }[]) => {});
 	const run = vi.fn(async () => ({ choices: [{ message: { content: 'a1B2' }, finish_reason: 'stop' }] }));
 	const bindings = {
 		...env, STUDENT_ID: 'test-user', STUDENT_PASSWORD: 'test-password', SESSION_KEY: crypto.randomUUID(),
-		SYNC_QUEUE: { send, sendBatch }, AI: { run },
+		SYNC_QUEUE: { send, sendBatch }, ANALYSIS_QUEUE: { sendBatch: sendAnalysis }, AI: { run },
 	} as unknown as Env;
 
 	const school = {
 		courses: () => result(links(1)),
 		chapters: (_id: number) => result([{ nodeList: [{ id: 3, name: '材料', tabFile: true }] }]),
 		page: (_id: number, _page: number) => result([file(5)]),
-		download: (path: string) => new Response('content-' + path),
+		download: (path: string): Response | Promise<Response> => new Response('content-' + path),
 		login: () => Response.json({ redirect: 'https://canvards.taiskeji.com/?token=mock-token' }),
 	};
 	const http = vi.fn<typeof fetch>(async (input, init) => {
@@ -71,7 +72,7 @@ function simulation() {
 		expect(pending).toHaveLength(0);
 	}
 	const latest = async () => (await request('/sync/latest')).json();
-	return { bindings, pending, request, start, deliver, drain, latest, school, http, run, send, sendBatch };
+	return { bindings, pending, request, start, deliver, drain, latest, school, http, run, send, sendBatch, sendAnalysis };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -128,19 +129,81 @@ describe('course sync worker', () => {
 		expect(new Set(fetched).size).toBe(10);
 		expect(fetched).toContain('/9.DOC');
 		expect(fetched).toContain('/10.docx');
+		expect(s.sendAnalysis).toHaveBeenCalledTimes(1); // Ten attachments with identical bytes.
 		expect(await (await s.request('/courses')).json()).toMatchObject({ data: [{ candidateCount: 10, syncStatus: 'succeeded' }] });
 	});
 
 	it('re-downloads a stable material ID, deduplicates unchanged content and replaces changed metadata', async () => {
 		const s = simulation();
+		const visible: unknown[] = [];
+		s.sendAnalysis.mockImplementation(async ([{ body }]) => {
+			visible.push(await env.DB.prepare(`
+				SELECT a.status, m.id FROM document_analyses a JOIN materials m ON a.sha256 = m.sha256
+				WHERE a.task_id = ? AND m.status = 'downloaded'
+			`).bind(body.taskId).first());
+		});
 		for (const content of ['first', 'first', 'second']) {
 			s.school.download = () => new Response(content);
 			await s.start();
 			await s.drain();
 			expect((await env.FILES.list()).objects).toHaveLength(content === 'first' ? 1 : 2);
+			expect(s.sendAnalysis).toHaveBeenCalledTimes(content === 'first' ? 1 : 2);
 			expect(new TextDecoder().decode(await (await s.request('/courses/1/materials/3/5/file')).arrayBuffer())).toBe(content);
 		}
 		expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM materials').first('n')).toBe(1);
+		expect(visible).toEqual([{ status: 'queued', id: 5 }, { status: 'queued', id: 5 }]);
+		expect(s.sendAnalysis.mock.calls[0][0]).toEqual([{ body: { taskId: expect.any(String) } }]);
+	});
+
+	it('retries analysis publication without downloading the file a second time', async () => {
+		const s = simulation();
+		s.sendAnalysis.mockRejectedValueOnce(new Error('sensitive'));
+		await s.start();
+		await s.deliver();
+		const job = s.pending.shift()!;
+		expect(await s.deliver(job)).toMatchObject([{ delaySeconds: 5 }]);
+		const state = () => env.DB.prepare('SELECT status, error FROM document_analyses').first();
+		expect(await state()).toEqual({ status: 'failed', error: 'QUEUE_SEND' });
+		expect(await (await s.request('/courses/1/materials/3/5/file')).text()).toBe('content-/5.docx');
+		expect(await s.deliver(job, 2)).toEqual([]);
+		expect(s.sendAnalysis).toHaveBeenCalledTimes(2);
+		expect(s.http.mock.calls.filter(([url]) => String(url).includes('s3.taiskeji.com'))).toHaveLength(1);
+		expect(await state()).toEqual({ status: 'queued', error: null });
+		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
+	});
+
+	it('keeps downloaded originals and scans the next attachment after analysis publication retries run out', async () => {
+		const s = simulation();
+		s.school.page = () => result([file(5), file(6)]);
+		for (let i = 0; i < 4; i++) s.sendAnalysis.mockRejectedValueOnce(new Error('sensitive'));
+		const id = await s.start();
+		await s.deliver();
+		const job = s.pending.shift()!;
+		for (let attempt = 1; attempt <= 3; attempt++) expect(await s.deliver(job, attempt)).toHaveLength(1);
+		expect(await s.deliver(job, 4)).toEqual([]);
+		await s.drain();
+		expect(s.sendAnalysis).toHaveBeenCalledTimes(5);
+		expect(await (await s.request('/sync/' + id + '/errors')).json()).toMatchObject({
+			data: [{ nodeId: 3, materialId: 5, code: 'ANALYSIS_QUEUE_SEND' }],
+		});
+		expect(await (await s.request('/courses/1/materials')).json()).toMatchObject({
+			data: [{ id: 5, status: 'downloaded' }, { id: 6, status: 'downloaded' }],
+		});
+		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
+	});
+
+	it('does not request analysis when the sync task closes during download', async () => {
+		const s = simulation();
+		await s.start();
+		await s.deliver();
+		const job = s.pending.shift()!;
+		s.school.download = async () => {
+			await s.deliver(job, 1, true);
+			return new Response('late');
+		};
+		expect(await s.deliver(job)).toEqual([]);
+		expect(s.sendAnalysis).not.toHaveBeenCalled();
+		expect(await env.DB.prepare('SELECT count(*) AS n FROM materials').first('n')).toBe(0);
 	});
 
 	it('persists the failing offset on a transient download and retries only the remaining files', async () => {
@@ -283,6 +346,7 @@ describe('course sync worker', () => {
 		await s.drain();
 		expect(await s.latest()).toMatchObject({ data: { status: 'failed', failedCourses: 1 } });
 		expect(await (await s.request('/courses/1/materials')).json()).toMatchObject({ data: [{ status: 'failed' }] });
+		expect(s.sendAnalysis).not.toHaveBeenCalled();
 	});
 
 	it('allows one concurrent starter and releases a timed-out lock on the next start', async () => {
