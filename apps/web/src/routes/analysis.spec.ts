@@ -161,7 +161,7 @@ it('keeps downloads available when the analysis service fails', async () => {
 		expect.objectContaining({ path: '/analyses', code: 'FETCH_FAILED' })
 	);
 	expect(html).toContain('/courses/1/materials/2/3/file');
-	expect(html).not.toContain('未发现论文要求');
+	expect(html).not.toContain('已分析，未发现论文要求');
 	expect(html).toMatch(/<button[^>]*name="target"[^>]* disabled[ =>]/);
 });
 

@@ -38,7 +38,9 @@ function candidates(selection: Selection) {
 		};
 	}
 	const sync = selection.source === "sync";
-	const files = sync ? Array.from(new Set(selection.hashes), (sha256) => ({ sha256 })) : selection.files;
+	const files = sync
+		? Array.from(new Set(selection.hashes), (sha256) => ({ sha256 }))
+		: selection.files;
 	const jobs = files.map((file) => ({ ...file, taskId: crypto.randomUUID() }));
 	const courseId = sync ? null : selection.courseId;
 	// Recheck membership inside the write, even if another course still references the hash.
