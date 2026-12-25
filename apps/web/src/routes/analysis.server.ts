@@ -71,7 +71,8 @@ async function* enqueueCourse(courseId: number) {
 	const analyses = await loadAnalyses();
 	const seen = new Set<string>();
 	for (const file of analyses.values()) {
-		if (file.courseId !== courseId || seen.has(file.sha256) || !needsAnalysis(file.status)) continue;
+		if (file.courseId !== courseId || seen.has(file.sha256) || !needsAnalysis(file.status))
+			continue;
 		seen.add(file.sha256);
 		const path = `/courses/${courseId}/materials/${file.nodeId}/${file.materialId}/reanalyze`;
 		yield (await enqueue(path)).queued;

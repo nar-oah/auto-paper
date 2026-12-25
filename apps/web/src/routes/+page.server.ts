@@ -101,7 +101,8 @@ async function loadCourse(course: Course, analyses: Analyses) {
 		syncStatus: course.syncStatus ?? 'queued',
 		candidateCount: course.candidateCount,
 		materials: files,
-		canAnalyze: files?.some((file) => file.downloaded && needsAnalysis(file.analysisStatus)) ?? false,
+		canAnalyze:
+			files?.some((file) => file.downloaded && needsAnalysis(file.analysisStatus)) ?? false,
 		analyzing:
 			files?.some(
 				(file) => file.analysisStatus === 'queued' || file.analysisStatus === 'running'
