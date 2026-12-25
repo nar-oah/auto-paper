@@ -71,7 +71,7 @@
 				id="reanalyze"
 				method="POST"
 				action="?/reanalyze"
-				use:enhance={submit}
+				{@attach (element) => enhance(element, submit).destroy}
 				class="order-last w-full sm:order-none sm:w-auto"
 			>
 				<button
@@ -79,7 +79,7 @@
 					name="target"
 					value="all"
 					disabled={busy || !data.courses?.some((course) => course.canAnalyze)}
-					title="仅分析未分析或分析失败的文档"
+					title="只处理尚未分析或分析失败的文档"
 					class="w-full cursor-pointer rounded-lg bg-blue-600 px-3.5 py-2 text-sm text-white font-medium leading-5 shadow-sm transition-colors hover:bg-blue-700 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
 				>
 					{submitting === 'all' ? '正在提交…' : '重新分析全部课程'}
@@ -115,7 +115,7 @@
 	<main class="bg-[linear-gradient(180deg,#eaf2ff,transparent_320px)]">
 		<div class="mx-auto max-w-[1264px] px-4 pb-12 sm:px-8">
 			<div class="relative flex items-center justify-between py-8 sm:min-h-42 sm:py-10">
-				<div>
+				<div class="md:max-w-[55%]">
 					<div class="flex items-center gap-3">
 						<h1 class="m-0 text-[28px] font-bold leading-tight sm:text-[32px]">我的课程</h1>
 						{#if data.courses}
@@ -220,7 +220,7 @@
 		border-width: 0;
 		border-style: solid;
 	}
-	button {
+	:global(button) {
 		font-family: inherit;
 	}
 </style>

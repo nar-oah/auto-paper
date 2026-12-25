@@ -210,7 +210,7 @@
 			name="target"
 			value={course.id}
 			disabled={busy || !course.canAnalyze}
-			title="仅分析未分析或分析失败的文档"
+			title="只处理尚未分析或分析失败的文档"
 			class="ml-auto shrink-0 cursor-pointer rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-sm text-blue-700 font-medium leading-5 transition-colors hover:bg-blue-50 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
 		>
 			{submitting === String(course.id) ? '正在提交…' : '重新分析'}
