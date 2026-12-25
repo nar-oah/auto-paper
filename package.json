@@ -7,9 +7,17 @@
   "scripts": {
     "dev:web": "pnpm --filter ./apps/web dev",
     "dev:sync": "pnpm --filter ./workers/course-sync dev",
-    "build": "pnpm --filter ./apps/web build",
+    "dev:analysis": "pnpm --filter ./workers/requirement-analysis dev",
+    "check": "pnpm -r run check && pnpm --dir apps/web run lint",
+    "test": "pnpm --dir apps/web run test && pnpm --dir workers/course-sync exec vitest run && pnpm run test:analysis",
+    "test:analysis": "pnpm --dir workers/requirement-analysis run test --run",
+    "build": "pnpm run build:web && pnpm run build:sync && pnpm run build:analysis",
+    "build:web": "pnpm --filter ./apps/web build",
+    "build:sync": "pnpm --dir workers/course-sync exec wrangler deploy --dry-run",
+    "build:analysis": "pnpm --filter ./workers/requirement-analysis build",
     "deploy:web": "pnpm --filter ./apps/web deploy",
-    "deploy:sync": "pnpm --filter ./workers/course-sync deploy"
+    "deploy:sync": "pnpm --filter ./workers/course-sync deploy",
+    "deploy:analysis": "pnpm --filter ./workers/requirement-analysis deploy"
   },
   "keywords": [],
   "author": "",

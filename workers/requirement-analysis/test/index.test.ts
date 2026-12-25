@@ -47,8 +47,13 @@ function simulation() {
 	const sendBatch = vi.fn(async (messages: Array<{ body: { taskId: string } }>) => {
 		pending.push(...messages.map(({ body }) => body));
 	});
-	const run = vi.fn<() => Promise<unknown>>(async () => output);
-	const bindings = { ...env, AI: { run }, ANALYSIS_QUEUE: { sendBatch } } as unknown as Env;
+	type ModelOutput = { choices: Array<object> } | { response: object };
+	const run = vi.fn<() => Promise<ModelOutput>>(async () => output);
+	const bindings = {
+		...env,
+		AI: Object.assign({}, env.AI, { run }),
+		ANALYSIS_QUEUE: Object.assign({}, env.ANALYSIS_QUEUE, { sendBatch }),
+	};
 	const request = (path: string, method = "POST") =>
 		worker.fetch(new Request("https://internal" + path, { method }), bindings);
 	async function schedule(path = "/analyses/backfill") {
@@ -59,7 +64,7 @@ function simulation() {
 	async function list() {
 		const response = await request("/analyses", "GET");
 		expect(response.status).toBe(200);
-		return (await response.json<{ data: Array<Record<string, unknown>> }>()).data;
+		return (await response.json<{ data: Array<{ status: string; error: string | null }> }>()).data;
 	}
 	async function deliver(body: unknown = pending.shift(), attempts = 1, dlq = false) {
 		const batch = createMessageBatch(queue + (dlq ? "-dlq" : ""), [
@@ -93,7 +98,7 @@ it("shares a single validated result across identical attachments and ignores du
 	const s = simulation();
 	expect(await s.list()).toMatchObject([{ status: "unanalyzed" }, { status: "unanalyzed" }]);
 	const counts = await Promise.all([s.schedule(), s.schedule()]);
-	expect(counts.map(({ queued }) => queued).sort()).toEqual([0, 1]);
+	expect(counts.map(({ queued }) => queued).sort((a, b) => a - b)).toEqual([0, 1]);
 	expect(s.pending).toEqual([{ taskId: expect.any(String) }]);
 	expect(await s.list()).toMatchObject([{ status: "queued" }, { status: "queued" }]);
 	const task = s.pending.shift();
