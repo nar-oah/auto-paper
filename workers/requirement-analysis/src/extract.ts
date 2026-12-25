@@ -9,7 +9,7 @@ type WordDocument = Record<keyof WordExtractor.Document, (opts: typeof options) 
 export async function extractText(bytes: ArrayBuffer): Promise<string> {
 	const buffer = Buffer.from(bytes);
 	// Validate allocation sizes before the OLE reader allocates based on the header.
-	if (buffer.readUInt16BE(0) === 0xd0cf) {
+	if (buffer.readUInt16BE(0) === 0xd0_cf) {
 		const shift = buffer.readUInt16LE(30);
 		const sectors = buffer.length / 2 ** shift;
 		if (

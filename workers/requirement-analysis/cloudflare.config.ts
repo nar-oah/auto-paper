@@ -21,6 +21,7 @@ export default defineConfig({
 				dev: { remote: true },
 			}),
 			DB: bindings.d1({
+				name: "auto-paper-db",
 				id: "1b2c7d6f-3a1a-4f54-9d4e-d9de429315d2",
 			}),
 			FILES: bindings.r2({

@@ -38,7 +38,7 @@ it("rejects missing, unsupported, and corrupt Word data", async () => {
 
 it("refuses oversized allocation tables and cycles in binary DOC sector chains", async () => {
 	const header = new DataView(doc.slice(0));
-	header.setUint32(44, 0xffff_ffff, true);
+	header.setUint32(44, 0xff_ff_ff_ff, true);
 	await expect(extractText(header.buffer)).rejects.toThrow("INVALID_OLE_HEADER");
 
 	// Link the fixture's second directory sector back to the first one.
