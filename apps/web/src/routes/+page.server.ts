@@ -31,6 +31,7 @@ type Analysis = {
 	materialId: number;
 	sha256: string;
 	status: 'unanalyzed' | 'queued' | 'running' | 'succeeded' | 'failed';
+	error: string | null;
 	requirement: PaperRequirement | null;
 };
 
@@ -105,6 +106,7 @@ async function materials(course: Course, analyses: Analyses) {
 			extension,
 			downloaded,
 			analysisStatus: analyses === null ? 'unavailable' as const : result?.status ?? 'unanalyzed',
+			quotaExceeded: result?.status === 'failed' && result.error === 'AI_QUOTA',
 			requirement: result?.status === 'succeeded' ? result.requirement : null
 		};
 	}) ?? null;

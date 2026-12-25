@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { PageData } from './$types';
+	import RequirementDetails from './RequirementDetails.svelte';
 	import SyncStatus from './SyncStatus.svelte';
 
 	const colors = [
@@ -44,12 +45,21 @@
 		<SyncStatus status={course.syncStatus} />
 	</header>
 	<div class="mx-5 flex flex-1 flex-col border-t border-slate-100 pt-4 sm:mx-6">
-		<h3 class="m-0 flex items-center gap-2 text-sm text-slate-700 font-medium">
-			候选文档
-			<span class="rounded-md bg-slate-100 px-1.5 text-xs text-slate-600 font-semibold leading-5">
-				{course.candidateCount}
-			</span>
-		</h3>
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<h3 class="m-0 flex items-center gap-2 text-sm font-medium">
+				{#if course.requirementCount}
+					<span class="text-emerald-700">已获取论文要求</span>
+					<span class="rounded-md bg-emerald-50 px-1.5 text-xs text-emerald-700 font-semibold leading-5">
+						{course.requirementCount} 份
+					</span>
+				{:else if !course.materials || course.materials.some((file) => file.downloaded && file.analysisStatus === 'unavailable')}
+					<span class="text-red-700">论文要求加载失败</span>
+				{:else}
+					<span class="text-slate-600">暂未获取论文要求</span>
+				{/if}
+			</h3>
+			<span class="text-xs text-slate-500">候选文档 {course.candidateCount}</span>
+		</div>
 		{#if course.materials === null}
 			<p class="my-auto py-6 text-center text-sm text-red-700">文档列表加载失败，请刷新重试</p>
 		{:else if course.materials.length === 0}
@@ -71,9 +81,10 @@
 				暂无候选文档
 			</p>
 		{:else}
-			<ul class="my-2 max-h-64 list-none overflow-y-auto p-0">
+			<ul class="my-2 list-none p-0">
 				{#each course.materials as file (`${file.nodeId}:${file.id}`)}
-					<li class="flex items-center gap-3 py-2.5">
+					<li class="py-2.5">
+						<div class="flex items-center gap-3">
 						<svg
 							aria-hidden="true"
 							class="shrink-0"
@@ -99,13 +110,23 @@
 						</svg>
 						<div class="min-w-0 flex-1">
 							<div class="text-sm leading-5 [overflow-wrap:anywhere]">{file.name}</div>
-							<div class="mt-1 flex items-center gap-2 text-xs text-slate-500 leading-4">
+							<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 leading-4">
 								{file.extension.toUpperCase()}
 								<span class="size-0.75 rounded-full bg-slate-300"></span>
-								{#if file.downloaded}
-									已下载
-								{:else}
+								{#if !file.downloaded}
 									<span class="text-red-700">下载失败</span>
+								{:else if file.requirement}
+									<span class="text-emerald-700">已识别论文要求</span>
+								{:else if file.analysisStatus === 'succeeded'}
+									已分析，未发现论文要求
+								{:else if file.analysisStatus === 'failed'}
+									<span class="text-red-700">{file.quotaExceeded ? '分析失败，今日额度已用尽' : '分析失败'}</span>
+								{:else if file.analysisStatus === 'unavailable'}
+									<span class="text-red-700">分析结果加载失败</span>
+								{:else if file.analysisStatus === 'queued' || file.analysisStatus === 'running'}
+									<span class="text-blue-700">{file.analysisStatus === 'queued' ? '等待分析' : '分析中'}</span>
+								{:else}
+									未分析
 								{/if}
 							</div>
 						</div>
@@ -135,6 +156,10 @@
 									<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
 								</svg>
 							</a>
+						{/if}
+						</div>
+						{#if file.requirement}
+							<RequirementDetails requirement={file.requirement} />
 						{/if}
 					</li>
 				{/each}
