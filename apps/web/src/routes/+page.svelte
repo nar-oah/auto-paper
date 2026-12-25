@@ -84,7 +84,7 @@
 					name="target"
 					value="all"
 					disabled={busy || !data.courses?.some((course) => course.canAnalyze)}
-					title="只处理尚未分析或分析失败的文档"
+					title="只处理尚未分析、分析失败或未发现论文要求的文档"
 					class="w-full cursor-pointer rounded-lg bg-blue-600 px-3.5 py-2 text-sm text-white font-medium leading-5 shadow-sm transition-colors hover:bg-blue-700 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
 				>
 					{submitting === 'all' ? '正在提交…' : '重新分析全部课程'}
@@ -145,6 +145,9 @@
 					<div aria-live="polite" class="text-sm leading-6">
 						{#if feedback && (feedback.target === 'all' || !data.courses?.some((course) => String(course.id) === feedback.target))}
 							<AnalysisFeedback {feedback} />
+						{/if}
+						{#if data.analysisError}
+							<div class="text-red-700">{data.analysisError}</div>
 						{/if}
 						{#if analyzing}
 							<span class="text-blue-700">正在分析文档，结果将自动刷新。</span>

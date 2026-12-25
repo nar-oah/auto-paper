@@ -66,7 +66,7 @@ async function latestSync() {
 	return { status: run.status, time: formatTime(run.finishedAt ?? run.startedAt) };
 }
 
-type Analyses = Awaited<ReturnType<typeof loadAnalyses>> | null;
+type Analyses = Awaited<ReturnType<typeof loadAnalyses>>['byFile'];
 
 async function materials(course: Course, analyses: Analyses) {
 	if (course.candidateCount === 0) return [];
@@ -85,6 +85,7 @@ async function materials(course: Course, analyses: Analyses) {
 				downloaded,
 				analysisStatus:
 					analyses === null ? ('unavailable' as const) : (result?.status ?? 'unanalyzed'),
+				invalidResult: result?.status === 'unavailable' && result.error === 'INVALID_RESULT',
 				quotaExceeded: result?.status === 'failed' && result.error === 'AI_QUOTA',
 				requirement: result?.status === 'succeeded' ? result.requirement : null
 			};
@@ -102,7 +103,7 @@ async function loadCourse(course: Course, analyses: Analyses) {
 		candidateCount: course.candidateCount,
 		materials: files,
 		canAnalyze:
-			files?.some((file) => file.downloaded && needsAnalysis(file.analysisStatus)) ?? false,
+			files?.some((file) => file.downloaded && needsAnalysis(file.analysisStatus, file.requirement)) ?? false,
 		analyzing:
 			files?.some(
 				(file) => file.analysisStatus === 'queued' || file.analysisStatus === 'running'
@@ -112,11 +113,11 @@ async function loadCourse(course: Course, analyses: Analyses) {
 }
 
 async function loadCourses() {
-	const [courses, analyses] = await Promise.all([
+	const [courses, { byFile, error }] = await Promise.all([
 		get<Course[]>('/courses'),
-		loadAnalyses().catch(() => null)
+		loadAnalyses()
 	]);
-	if (!Array.isArray(courses)) return null;
+	if (!Array.isArray(courses)) return { courses: null, analysisError: error };
 
 	// Keep the number of simultaneous binding requests bounded for large catalogs.
 	const results = [];
@@ -124,18 +125,18 @@ async function loadCourses() {
 	for (let i = 0; i < courses.length; i += batchSize) {
 		results.push(
 			...(await Promise.all(
-				courses.slice(i, i + batchSize).map((course) => loadCourse(course, analyses))
+				courses.slice(i, i + batchSize).map((course) => loadCourse(course, byFile))
 			))
 		);
 	}
-	return results;
+	return { courses: results, analysisError: error };
 }
 
 export const load = (async ({ setHeaders }) => {
 	setHeaders({ 'Cache-Control': 'private, no-store' });
-	const [courses, latest] = await Promise.all([
-		loadCourses().catch(() => null),
+	const [catalog, latest] = await Promise.all([
+		loadCourses().catch(() => ({ courses: null, analysisError: null })),
 		latestSync().catch(() => null)
 	]);
-	return { courses, latest };
+	return { ...catalog, latest };
 }) satisfies PageServerLoad;

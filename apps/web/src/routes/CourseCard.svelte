@@ -141,7 +141,9 @@
 											{file.quotaExceeded ? '分析失败，AI 额度不足' : '分析失败'}
 										</span>
 									{:else if file.analysisStatus === 'unavailable'}
-										<span class="text-red-700">分析结果加载失败</span>
+										<span class="text-red-700">
+											{file.invalidResult ? '分析结果格式异常，请联系管理员' : '分析结果加载失败'}
+										</span>
 									{:else if file.analysisStatus === 'queued' || file.analysisStatus === 'running'}
 										<span class="text-blue-700">
 											{file.analysisStatus === 'queued' ? '等待分析' : '分析中'}
@@ -210,7 +212,7 @@
 			name="target"
 			value={course.id}
 			disabled={busy || !course.canAnalyze}
-			title="只处理尚未分析或分析失败的文档"
+			title="只处理尚未分析、分析失败或未发现论文要求的文档"
 			class="ml-auto shrink-0 cursor-pointer rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-sm text-blue-700 font-medium leading-5 transition-colors hover:bg-blue-50 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
 		>
 			{submitting === String(course.id) ? '正在提交…' : '重新分析'}

@@ -45,7 +45,20 @@ function report(error: unknown, target?: string, queued?: number) {
 		code,
 		cause: error instanceof Error ? error.name : undefined
 	});
-	return code;
+	switch (code) {
+		case 'ANALYSIS_SCHEMA_MISSING':
+			return '论文分析数据表尚未初始化，请联系管理员完成数据库迁移。';
+		case 'MISSING_BINDING':
+			return '论文分析服务尚未配置，请联系管理员。';
+		case 'QUEUE_SEND':
+			return '任务入队失败，请刷新查看状态后重试。';
+		case 'INVALID_CURSOR':
+		case 'INVALID_RESPONSE':
+		case 'INVALID_JSON':
+			return '论文分析服务返回的数据格式异常，请刷新查看状态后重试。';
+		default:
+			return target ? '提交未完成，请刷新查看状态后重试。' : '分析结果加载失败，请稍后刷新重试。';
+	}
 }
 
 async function requestAnalysis<T>(url: string, post = false) {
@@ -65,12 +78,12 @@ export async function loadAnalyses() {
 	try {
 		const rows = await requestAnalysis<Analysis[]>(base);
 		if (!Array.isArray(rows)) throw new AnalysisError('INVALID_RESPONSE');
-		return new Map(
+		const byFile = new Map(
 			rows.map((row) => [`${row.courseId}:${row.nodeId}:${row.materialId}:${row.sha256}`, row])
 		);
+		return { byFile, error: null };
 	} catch (error) {
-		report(error);
-		return null;
+		return { byFile: null, error: report(error) };
 	}
 }
 
@@ -105,8 +118,6 @@ export const reanalyze = (async ({ request }) => {
 			url.searchParams.set('after', cursor);
 		}
 	} catch (error) {
-		const code = report(error, target, queued);
-		const message = code === 'QUEUE_SEND' ? '任务入队失败' : '提交未完成';
-		return fail(502, { target, queued, error: message + '，请刷新查看状态后重试。' });
+		return fail(502, { target, queued, error: report(error, target, queued) });
 	}
 }) satisfies Action;
