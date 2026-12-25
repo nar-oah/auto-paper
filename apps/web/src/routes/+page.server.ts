@@ -29,8 +29,14 @@ type Material = {
 async function get<T>(path: string) {
 	const response = await env.COURSE_SYNC.fetch(`https://course-sync${path}`);
 	const result = await response.json<Result<T>>();
-	if (response.ok && result.ok) return result.data;
-	if (response.status === 404 && !result.ok && result.error.code === 'RUN_NOT_FOUND') return null;
+	if (response.ok && result.ok && result.data != null) return result.data;
+	if (
+		path === '/sync/latest' &&
+		response.status === 404 &&
+		!result.ok &&
+		result.error.code === 'RUN_NOT_FOUND'
+	)
+		return null;
 	throw new Error('课程服务请求失败');
 }
 
@@ -46,7 +52,7 @@ const formatter = new Intl.DateTimeFormat('zh-CN', {
 
 function formatTime(timestamp: string) {
 	// D1 CURRENT_TIMESTAMP is UTC without a time zone suffix.
-	const date = new Date(timestamp.replace(' ', 'T') + 'Z');
+	const date = new Date(timestamp.includes('T') ? timestamp : timestamp.replace(' ', 'T') + 'Z');
 	return formatter.format(date);
 }
 
@@ -65,7 +71,7 @@ async function materials(course: Course) {
 			nodeId,
 			name: name || fileName || `文档 ${id}`,
 			extension,
-			status
+			downloaded: status === 'downloaded'
 		})) ?? null
 	);
 }
@@ -83,7 +89,7 @@ async function loadCourse(course: Course) {
 
 async function loadCourses() {
 	const courses = await get<Course[]>('/courses');
-	if (!courses) return null;
+	if (!Array.isArray(courses)) return null;
 
 	// Keep the number of simultaneous binding requests bounded for large catalogs.
 	const results = [];

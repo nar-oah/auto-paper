@@ -33,12 +33,12 @@
 				stroke-width="1.7"
 				stroke-linejoin="round"
 			>
-				<path d="M5 3.5h14v17H5A2 2 0 0 1 3 18.5v-13a2 2 0 0 1 2-2Z" transform="translate(1)" />
+				<path d="M6 3.5h14v17H6A2 2 0 0 1 4 18.5v-13a2 2 0 0 1 2-2Z" />
 				<path d="M4 18.5a2 2 0 0 1 2-2h14M11 3.5v8l2.5-1.8 2.5 1.8v-8" />
 			</svg>
 		</div>
-		<div class="min-w-0 flex-1">
-			<h2 class="m-0 text-lg font-semibold leading-6 [overflow-wrap:anywhere]">{course.name}</h2>
+		<div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+			<h2 class="m-0 text-lg font-semibold leading-6">{course.name}</h2>
 			<p class="mb-0 mt-1 text-xs text-slate-500 leading-4">课程 ID {course.id}</p>
 		</div>
 		<SyncStatus status={course.syncStatus} />
@@ -73,7 +73,6 @@
 		{:else}
 			<ul class="my-2 max-h-64 list-none overflow-y-auto p-0">
 				{#each course.materials as file (`${file.nodeId}:${file.id}`)}
-					{@const downloaded = file.status === 'downloaded'}
 					<li class="flex items-center gap-3 py-2.5">
 						<svg
 							aria-hidden="true"
@@ -103,14 +102,14 @@
 							<div class="mt-1 flex items-center gap-2 text-xs text-slate-500 leading-4">
 								{file.extension.toUpperCase()}
 								<span class="size-0.75 rounded-full bg-slate-300"></span>
-								{#if downloaded}
+								{#if file.downloaded}
 									已下载
 								{:else}
 									<span class="text-red-700">下载失败</span>
 								{/if}
 							</div>
 						</div>
-						{#if downloaded}
+						{#if file.downloaded}
 							<a
 								href={resolve('/courses/[id]/materials/[nodeId]/[materialId]/file', {
 									id: String(course.id),

@@ -38,7 +38,7 @@
 			>
 				<svg
 					aria-hidden="true"
-					class:animate-spin={refreshing}
+					class={refreshing && 'motion-safe:animate-spin'}
 					width="16"
 					height="16"
 					viewBox="0 0 24 24"

@@ -1,9 +1,8 @@
-import { text } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import type { RequestHandler } from './$types';
 
 function downloadError(status: number, message: string) {
-	return text(message, { status, headers: { 'Cache-Control': 'private, no-store' } });
+	return new Response(message, { status, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 export const GET: RequestHandler = async ({ params }) => {
@@ -17,7 +16,11 @@ export const GET: RequestHandler = async ({ params }) => {
 		const file = await env.COURSE_SYNC.fetch(
 			`https://course-sync/courses/${id}/materials/${nodeId}/${materialId}/file`
 		);
-		if (!file.ok || !file.body) {
+		if (
+			!file.ok ||
+			!file.body ||
+			!file.headers.get('Content-Disposition')?.startsWith('attachment;')
+		) {
 			await file.body?.cancel();
 			if (file.status === 404) return downloadError(404, '文档原件不存在或尚未下载。');
 			const status = file.status >= 400 && file.status < 500 ? file.status : 502;
