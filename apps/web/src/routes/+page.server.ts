@@ -85,9 +85,9 @@ async function loadAnalyses() {
 	const response = await env.REQUIREMENT_ANALYSIS.fetch('https://requirement-analysis/analyses');
 	const result = await response.json<Result<Analysis[]>>();
 	if (!response.ok || !result.ok || !Array.isArray(result.data)) return null;
-	return new Map(result.data.map((row) => [
-		`${row.courseId}:${row.nodeId}:${row.materialId}:${row.sha256}`, row
-	]));
+	return new Map(
+		result.data.map((row) => [`${row.courseId}:${row.nodeId}:${row.materialId}:${row.sha256}`, row])
+	);
 }
 
 type Analyses = Awaited<ReturnType<typeof loadAnalyses>>;
@@ -95,21 +95,25 @@ type Analyses = Awaited<ReturnType<typeof loadAnalyses>>;
 async function materials(course: Course, analyses: Analyses) {
 	if (course.candidateCount === 0) return [];
 	const files = await get<Material[]>(`/courses/${course.id}/materials`);
-	return files?.map(({ id, nodeId, name, fileName, extension, status, sha256 }) => {
-		// The two Workers can observe different sync revisions during a refresh.
-		const downloaded = status === 'downloaded';
-		const result = downloaded && sha256 ? analyses?.get(`${course.id}:${nodeId}:${id}:${sha256}`) : null;
-		return {
-			id,
-			nodeId,
-			name: name || fileName || `文档 ${id}`,
-			extension,
-			downloaded,
-			analysisStatus: analyses === null ? 'unavailable' as const : result?.status ?? 'unanalyzed',
-			quotaExceeded: result?.status === 'failed' && result.error === 'AI_QUOTA',
-			requirement: result?.status === 'succeeded' ? result.requirement : null
-		};
-	}) ?? null;
+	return (
+		files?.map(({ id, nodeId, name, fileName, extension, status, sha256 }) => {
+			// The two Workers can observe different sync revisions during a refresh.
+			const downloaded = status === 'downloaded';
+			const result =
+				downloaded && sha256 ? analyses?.get(`${course.id}:${nodeId}:${id}:${sha256}`) : null;
+			return {
+				id,
+				nodeId,
+				name: name || fileName || `文档 ${id}`,
+				extension,
+				downloaded,
+				analysisStatus:
+					analyses === null ? ('unavailable' as const) : (result?.status ?? 'unanalyzed'),
+				quotaExceeded: result?.status === 'failed' && result.error === 'AI_QUOTA',
+				requirement: result?.status === 'succeeded' ? result.requirement : null
+			};
+		}) ?? null
+	);
 }
 
 async function loadCourse(course: Course, analyses: Analyses) {
@@ -136,7 +140,11 @@ async function loadCourses() {
 	const results = [];
 	const batchSize = 6;
 	for (let i = 0; i < courses.length; i += batchSize) {
-		results.push(...(await Promise.all(courses.slice(i, i + batchSize).map((course) => loadCourse(course, analyses)))));
+		results.push(
+			...(await Promise.all(
+				courses.slice(i, i + batchSize).map((course) => loadCourse(course, analyses))
+			))
+		);
 	}
 	return results;
 }

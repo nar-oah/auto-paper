@@ -4,7 +4,10 @@
 	let { requirement }: { requirement: PaperRequirement } = $props();
 </script>
 
-<details open class="mt-3 rounded-xl bg-[#f5f8fd] px-4 text-sm text-slate-700 leading-6 [overflow-wrap:anywhere]">
+<details
+	open
+	class="mt-3 rounded-xl bg-[#f5f8fd] px-4 text-sm text-slate-700 leading-6 [overflow-wrap:anywhere]"
+>
 	<summary class="cursor-pointer py-2.5 text-blue-700 font-medium focus-visible:outline-blue-600">
 		论文要求
 	</summary>
@@ -29,7 +32,9 @@
 				</ul>
 			</div>
 		{/if}
-		<dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-[#dfe7f2] pt-3">
+		<dl
+			class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-[#dfe7f2] pt-3"
+		>
 			<dt class="text-slate-500">提交地点</dt>
 			<dd class="m-0 whitespace-pre-line">{requirement.submissionLocation ?? '未说明'}</dd>
 			<dt class="text-slate-500">接收人</dt>
