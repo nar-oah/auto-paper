@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
+	import { fromAction } from 'svelte/attachments';
 	import campus from '#lib/assets/campus.svg';
 	import logo from '#lib/assets/favicon.svg';
 	import type { ActionData, PageProps, SubmitFunction } from './$types';
@@ -71,7 +72,7 @@
 				id="reanalyze"
 				method="POST"
 				action="?/reanalyze"
-				{@attach (element) => enhance(element, submit).destroy}
+				{@attach fromAction(enhance, () => submit)}
 				class="order-last w-full sm:order-none sm:w-auto"
 			>
 				<button
