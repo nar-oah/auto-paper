@@ -289,3 +289,33 @@ it("paginates the backfill by distinct hash within the queue batch limit", async
 	});
 	expect(s.pending).toHaveLength(101);
 });
+
+it("resumes a producer interrupted between its D1 reservation and Queue send", async () => {
+	const { hash } = await material();
+	const abandoned = { taskId: crypto.randomUUID() };
+	await env.DB.prepare(`INSERT INTO document_analyses (sha256, version, task_id, status, updated_at)
+		VALUES (?, ?, ?, 'queued', datetime('now', '-2 minutes'))`)
+		.bind(hash, ANALYSIS_VERSION, abandoned.taskId)
+		.run();
+	const s = simulation();
+	expect((await s.schedule()).queued).toBe(1);
+	expect((await s.schedule()).queued).toBe(0);
+	expect(await s.deliver(abandoned)).toEqual([]);
+	expect(s.run).not.toHaveBeenCalled();
+	expect(await s.deliver()).toEqual([]);
+	expect(await s.list()).toMatchObject([{ status: "succeeded" }]);
+});
+
+it("manually replaces only the hash of the material currently at the requested IDs", async () => {
+	await material();
+	await material(docx, 4);
+	const s = simulation();
+	await s.schedule();
+	await s.deliver();
+	await material(doc);
+	expect((await s.schedule(reanalyze)).queued).toBe(1);
+	expect(await s.list()).toMatchObject([
+		{ materialId: 3, status: "queued", requirement: null },
+		{ materialId: 4, status: "succeeded", requirement },
+	]);
+});

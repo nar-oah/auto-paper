@@ -50,6 +50,7 @@ async function enqueuePage(env: Env, retry: boolean, after: string | null) {
 	const filter = retry
 		? "a.status = 'failed'"
 		: `(a.task_id IS NULL OR a.error = 'QUEUE_SEND'
+			OR (a.status = 'queued' AND a.attempts = 0 AND a.published_at IS NULL AND a.updated_at < datetime('now', '-1 minute'))
 			OR (a.status IN ('queued', 'running') AND a.updated_at < datetime('now', '-24 hours')))`;
 	const { results } = await env.DB.prepare(
 		`SELECT DISTINCT d.sha256 ${current} WHERE d.sha256 > ? AND ${filter} ORDER BY d.sha256 LIMIT ?`,
@@ -57,7 +58,7 @@ async function enqueuePage(env: Env, retry: boolean, after: string | null) {
 		.bind(ANALYSIS_VERSION, after ?? "", pageSize + 1)
 		.all<{ sha256: string }>();
 	const hashes = results.slice(0, pageSize).map(({ sha256 }) => sha256);
-	const queued = await schedule(env, hashes, retry ? "retry" : "missing");
+	const queued = await schedule(env, { hashes, source: retry ? "retry" : "backfill" });
 	return success({ queued, nextCursor: results.length > pageSize ? hashes.at(-1) : null }, 202);
 }
 
@@ -66,16 +67,8 @@ async function reanalyze(env: Env, ids: Array<string>) {
 	if (!parsed.success) {
 		return failure(400, "INVALID_FILE_ID");
 	}
-	const hash = await env.DB.prepare(
-		`SELECT m.sha256 ${downloaded} AND m.course_id = ? AND m.node_id = ? AND m.id = ?`,
-	)
-		.bind(...parsed.data)
-		.first<string>("sha256");
-	if (!hash) {
-		return failure(404, "FILE_NOT_FOUND");
-	}
-	const queued = await schedule(env, [hash], "force");
-	return queued ? success({ queued }, 202) : failure(409, "FILE_CHANGED");
+	const queued = await schedule(env, { source: "manual", ids: parsed.data });
+	return queued ? success({ queued }, 202) : failure(404, "FILE_NOT_FOUND");
 }
 
 export async function handleRequest(request: Request, env: Env): Promise<Response> {

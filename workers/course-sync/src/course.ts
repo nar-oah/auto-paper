@@ -48,7 +48,7 @@ async function scan(
 	let remaining = SCAN_BUDGET;
 	async function publish(pending: NonNullable<Cursor['pendingAnalysis']>) {
 		try {
-			await schedule(env, [pending.sha256]);
+			await schedule(env, { source: 'sync', hashes: [pending.sha256] });
 		} catch {
 			if (!lastAttempt) {
 				cursor.pendingAnalysis = pending;

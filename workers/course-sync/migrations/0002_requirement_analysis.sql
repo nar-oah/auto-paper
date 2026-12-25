@@ -7,6 +7,7 @@ CREATE TABLE document_analyses (
   task_id TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed')),
   attempts INTEGER NOT NULL DEFAULT 0,
+  published_at TEXT,
   model TEXT,
   result TEXT,
   error TEXT,
