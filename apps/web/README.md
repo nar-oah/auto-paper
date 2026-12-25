@@ -32,4 +32,13 @@ pnpm test
 pnpm build
 ```
 
-测试使用本地模拟绑定，覆盖按钮状态、课程范围校验、分页、并发提交和错误反馈，不访问学校或调用模型。使用 `pnpm dev` 联调时需要两个本地 Worker 提供对应服务。
+测试使用本地模拟绑定，覆盖按钮状态、课程范围校验、分页、并发提交和错误反馈，不访问学校或调用模型。联调时在仓库根目录应用本地迁移，再分别在三个终端运行以下开发命令。
+
+```sh
+pnpm --dir workers/course-sync exec wrangler d1 migrations apply auto-paper-db --local
+pnpm dev:sync --local --env-file .dev.vars.example --ip 127.0.0.1 --port 8787
+pnpm dev:analysis --host 127.0.0.1 --port 8791
+pnpm dev:web --host 127.0.0.1
+```
+
+根目录的开发脚本让 Wrangler 与 Cloudflare Vite 插件共用 `.wrangler/registry`，分析服务的 Vite 配置允许 Service Binding 使用的主机名 `requirement-analysis`。若单独在子项目启动，需将三个进程的 `CLOUDFLARE_DEV_REGISTRY_PATH` 设为同一绝对路径。
