@@ -8,3 +8,7 @@ engineStrict: true
 allowBuilds:
   esbuild: true
   workerd: true
+
+permissions:
+  "@cloudflare/oxlint-config":
+    skills: false
