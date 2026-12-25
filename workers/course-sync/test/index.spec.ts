@@ -164,7 +164,8 @@ describe('course sync worker', () => {
 		expect(await s.deliver(job)).toMatchObject([{ delaySeconds: 5 }]);
 		const state = () => env.DB.prepare('SELECT status, error FROM document_analyses').first();
 		expect(await state()).toEqual({ status: 'failed', error: 'QUEUE_SEND' });
-		expect(await (await s.request('/courses/1/materials/3/5/file')).text()).toBe('content-/5.docx');
+		const original = await s.request('/courses/1/materials/3/5/file');
+		expect(new TextDecoder().decode(await original.arrayBuffer())).toBe('content-/5.docx');
 		expect(await s.deliver(job, 2)).toEqual([]);
 		expect(s.sendAnalysis).toHaveBeenCalledTimes(2);
 		expect(s.http.mock.calls.filter(([url]) => String(url).includes('s3.taiskeji.com'))).toHaveLength(1);
