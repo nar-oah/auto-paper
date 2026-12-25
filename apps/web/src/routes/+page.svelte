@@ -91,7 +91,7 @@
 			</div>
 
 			{#if data.courses && data.courses.length}
-				<div class="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+				<div class="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
 					{#each data.courses as course, index (course.id)}
 						<CourseCard {course} {index} />
 					{/each}
@@ -136,7 +136,7 @@
 					</h2>
 					<p class="m-0 text-sm text-slate-500 leading-6">
 						{data.courses
-							? '同步后的课程和候选文档将显示在这里。'
+							? '同步后的课程、文档和论文要求将显示在这里。'
 							: '暂时无法获取课程列表，请稍后刷新重试。'}
 					</p>
 				</section>
