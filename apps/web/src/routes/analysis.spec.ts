@@ -156,7 +156,7 @@ it('keeps downloads available when the analysis service fails', async () => {
 	expect(html).toContain('分析结果加载失败');
 	expect(html).toContain('/courses/1/materials/2/3/file');
 	expect(html).not.toContain('未发现论文要求');
-	expect(html).toMatch(/<button[^>]*name="target"[^>]*disabled/);
+	expect(html).toMatch(/<button[^>]*name="target"[^>]* disabled[ =>]/);
 });
 
 it.each([
@@ -178,7 +178,7 @@ it.each([
 		expect(buttons).toHaveLength(2);
 		expect(buttons?.[0]).toContain('value="all"');
 		expect(buttons?.[1]).toContain('value="1"');
-		expect(buttons?.map((button) => !/ disabled\b/.test(button))).toEqual([enabled, enabled]);
+		expect(buttons?.map((button) => !/ disabled[ =>]/.test(button))).toEqual([enabled, enabled]);
 		expect(body.includes('结果将自动刷新')).toBe(pending);
 	}
 );
@@ -190,7 +190,7 @@ it('shows partial submission feedback on the selected course and blocks overlapp
 	const props = { course: courses[0], index: 0 };
 	const pending = await render(CourseCard, { props: { ...props, submitting: '1', busy: true } });
 	expect(pending.body).toContain('正在提交…');
-	expect(pending.body).toMatch(/<button[^>]*name="target"[^>]* disabled\b/);
+	expect(pending.body).toMatch(/<button[^>]*name="target"[^>]* disabled[ =>]/);
 	const feedback = { target: '1', queued: 1, error: '提交未完成' };
 	const result = await render(CourseCard, { props: { ...props, feedback } });
 	expect(result.body).toContain('已提交 1 个分析任务');
