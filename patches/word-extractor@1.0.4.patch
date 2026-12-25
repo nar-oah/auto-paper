@@ -1,0 +1,45 @@
+diff --git a/lib/ole-allocation-table.js b/lib/ole-allocation-table.js
+index ab0006d1309e0ef2f25192e1ca1325bad3eab5d2..63ed3fe32c67c0a144dda515eb51a6992114c3fa 100644
+--- a/lib/ole-allocation-table.js
++++ b/lib/ole-allocation-table.js
+@@ -26,6 +26,9 @@ class AllocationTable {
+     let secId = startSecId;
+     const secIds = [];
+     while (secId > ALLOCATION_TABLE_SEC_ID_FREE) {
++      if (secId >= this._table.length || secIds.length >= this._table.length) {
++        throw new Error("Invalid Word sector chain");
++      }
+       secIds.push(secId);
+       const secIdPrior = secId;
+       secId = this._table[secId];
+diff --git a/lib/open-office-extractor.js b/lib/open-office-extractor.js
+index 5e5bb728266e26343c55c9f47a9c18d0bd01901a..7bc9c7698c375bac39587b0d6de6e1ed635297e5 100644
+--- a/lib/open-office-extractor.js
++++ b/lib/open-office-extractor.js
+@@ -102,6 +102,8 @@ class OpenOfficeExtractor {
+   }
+ 
+   processEntries(zipfile) {
++    if (zipfile.entryCount > 4096) throw new Error("Too many ZIP entries");
++    let remaining = 8 * 1024 * 1024; // Only count XML parts the parser actually reads.
+     let entryTable = {};
+     let entryNames = [];
+     return new Promise((resolve, reject) => {
+@@ -130,6 +132,8 @@ class OpenOfficeExtractor {
+ 
+         return each((name) => {
+           if (this.shouldProcess(name)) {
++            remaining -= entryTable[name].uncompressedSize;
++            if (remaining < 0) throw new Error("Word XML too large");
+             return this.handleEntry(zipfile, entryTable[name]);
+           }
+         }, entryNames, 0);
+@@ -325,6 +329,8 @@ class OpenOfficeExtractor {
+         parser.on("end", () => resolve());
+         readStream.on("end", () => parser.close());
+         readStream.on("error", (e) => reject(e));
++        // Decode across reads so multibyte characters survive chunk boundaries.
++        readStream.setEncoding("utf8");
+         readStream.on("readable", () => {
+           // eslint-disable-next-line no-constant-condition
+           while (true) {

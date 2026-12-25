@@ -71,7 +71,7 @@ beforeEach(() => {
 
 async function renderCard() {
 	const { courses } = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
-	if (!courses?.length) throw new Error('Missing course');
+	if (!courses?.length) throw new Error('Missing course ' + JSON.stringify([sync.mock.calls,analysis.mock.calls]));
 	const { body } = await render(CourseCard, { props: { course: courses[0], index: 0 } });
 	return body;
 }

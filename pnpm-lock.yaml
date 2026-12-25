@@ -181,6 +181,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  word-extractor@1.0.4: 7938764e9b086ea25cb3a459efad2b357e7b03750ad5223e5489bb374049121d
+
 importers:
 
   .: {}
@@ -280,7 +283,7 @@ importers:
     dependencies:
       word-extractor:
         specifier: ^1.0.4
-        version: 1.0.4
+        version: 1.0.4(patch_hash=7938764e9b086ea25cb3a459efad2b357e7b03750ad5223e5489bb374049121d)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -6185,7 +6188,7 @@ snapshots:
 
   why-is-node-running@3.2.1: {}
 
-  word-extractor@1.0.4:
+  word-extractor@1.0.4(patch_hash=7938764e9b086ea25cb3a459efad2b357e7b03750ad5223e5489bb374049121d):
     dependencies:
       saxes: 5.0.1
       yauzl: 2.10.0
