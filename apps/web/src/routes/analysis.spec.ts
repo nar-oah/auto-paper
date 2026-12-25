@@ -1,17 +1,19 @@
 import { render } from 'svelte/server';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { load } from './+page.server';
 import type { PageServerLoadEvent } from './$types';
 import CourseCard from './CourseCard.svelte';
 
-const { sync, analysis } = vi.hoisted(() => ({
-	sync: vi.fn<(url: string) => Promise<Response>>(),
-	analysis: vi.fn<(url: string) => Promise<Response>>()
-}));
-
-vi.mock('cloudflare:workers', () => ({
-	env: { COURSE_SYNC: { fetch: sync }, REQUIREMENT_ANALYSIS: { fetch: analysis } }
-}));
+// The SvelteKit adapter reads its platform proxy when cloudflare:workers is imported.
+const { sync, analysis } = vi.hoisted(() => {
+	const sync = vi.fn<(url: string) => Promise<Response>>();
+	const analysis = vi.fn<(url: string) => Promise<Response>>();
+	vi.stubGlobal('__sveltekit_cloudflare_platform', {
+		env: { COURSE_SYNC: { fetch: sync }, REQUIREMENT_ANALYSIS: { fetch: analysis } }
+	});
+	return { sync, analysis };
+});
+afterAll(() => vi.unstubAllGlobals());
 
 const requirement = {
 	titles: ['中文论文题目一', '中文论文题目二'],
@@ -71,7 +73,7 @@ beforeEach(() => {
 
 async function renderCard() {
 	const { courses } = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
-	if (!courses?.length) throw new Error('Missing course ' + JSON.stringify([sync.mock.calls,analysis.mock.calls]));
+	if (!courses?.length) throw new Error('Missing course');
 	const { body } = await render(CourseCard, { props: { course: courses[0], index: 0 } });
 	return body;
 }
