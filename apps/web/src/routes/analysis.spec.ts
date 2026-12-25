@@ -178,7 +178,7 @@ it.each([
 	expect(buttons).toHaveLength(2);
 	expect(buttons?.[0]).toContain('value="all"');
 	expect(buttons?.[1]).toContain('value="1"');
-	expect(buttons?.map((button) => !button.includes('disabled="') && !button.includes(' disabled '))).toEqual([enabled, enabled]);
+	expect(buttons?.map((button) => !/ disabled\b/.test(button))).toEqual([enabled, enabled]);
 	expect(body.includes('结果将自动刷新')).toBe(pending);
 });
 

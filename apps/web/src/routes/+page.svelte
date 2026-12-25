@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { fromAction } from 'svelte/attachments';
 	import campus from '#lib/assets/campus.svg';
 	import logo from '#lib/assets/favicon.svg';
-	import type { ActionData, PageProps, SubmitFunction } from './$types';
+	import type { ActionData, PageProps } from './$types';
 	import AnalysisFeedback from './AnalysisFeedback.svelte';
 	import CourseCard from './CourseCard.svelte';
 	import SyncStatus from './SyncStatus.svelte';
