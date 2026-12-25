@@ -62,3 +62,10 @@ it("rejects excessive ZIP entry counts and oversized XML before inflating it", a
 	large.setUint32(central + 24, 9 * 1024 * 1024, true);
 	await expect(extractText(large.buffer)).rejects.toThrow("Word XML too large");
 });
+
+it("distinguishes an empty body from an analysed document with no requirements", async () => {
+	const empty = new DataView(doc.slice(0));
+	// Set ccpText in the fixture's WordDocument stream to zero.
+	empty.setUint32(512 + 0x4c, 0, true);
+	await expect(extractText(empty.buffer)).rejects.toThrow("EMPTY_DOCUMENT");
+});
