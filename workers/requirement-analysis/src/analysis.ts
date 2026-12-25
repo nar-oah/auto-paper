@@ -81,6 +81,9 @@ function missingLimit(text: string, requirements: Array<string>) {
 	const constraints =
 		/(?:字数|正文|全文|参考文献|查重率|重复率|文字复制比|任选)[^\d\n。;，,]{0,12}\d+(?:\.\d+)?(?:\s*[-–—~至到]\s*\d+(?:\.\d+)?)?\s*(?:万?字(?![号符体宽])|篇|%|题)/g;
 	for (const [constraint] of normalizeNumbers(text).matchAll(constraints)) {
+		if (/缩进|缩放|行距|字距|字号|字体/.test(constraint)) {
+			continue;
+		}
 		if (constraint.match(numbers)?.some((item) => !present.has(Number(item)))) {
 			return true;
 		}

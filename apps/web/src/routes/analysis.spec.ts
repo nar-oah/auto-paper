@@ -145,7 +145,7 @@ it.each([
 	const html = await renderCard();
 	expect(html).toContain('暂未获取论文要求');
 	expect(html).toContain(label);
-	expect(html).toContain('今日额度已用尽');
+	expect(html).toContain('AI 额度不足');
 	expect(html).not.toContain(requirement.titles[0]);
 });
 

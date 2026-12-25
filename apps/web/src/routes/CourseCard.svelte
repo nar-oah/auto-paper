@@ -125,7 +125,7 @@
 										已分析，未发现论文要求
 									{:else if file.analysisStatus === 'failed'}
 										<span class="text-red-700">
-											{file.quotaExceeded ? '分析失败，今日额度已用尽' : '分析失败'}
+											{file.quotaExceeded ? '分析失败，AI 额度不足' : '分析失败'}
 										</span>
 									{:else if file.analysisStatus === 'unavailable'}
 										<span class="text-red-700">分析结果加载失败</span>
