@@ -15,72 +15,64 @@ type Analysis = {
 	nodeId: number;
 	materialId: number;
 	sha256: string;
-	status: 'unanalyzed' | 'queued' | 'running' | 'succeeded' | 'failed';
+	status: 'unanalyzed' | 'queued' | 'running' | 'succeeded' | 'failed' | 'unavailable';
 	error: string | null;
 	requirement: PaperRequirement | null;
 };
 
-type Result<T> = { ok: true; data: T } | { ok: false };
-const base = 'https://requirement-analysis';
+type Result<T> = { ok: true; data: T } | { ok: false; error: { code: string } };
+type Page = { queued: number; nextCursor: string | null };
+const base = 'https://requirement-analysis/analyses';
 
-export function needsAnalysis(status: Analysis['status'] | 'unavailable') {
-	return status === 'unanalyzed' || status === 'failed';
+export function needsAnalysis(status: Analysis['status'], requirement: PaperRequirement | null) {
+	return status === 'unanalyzed' || status === 'failed' || (status === 'succeeded' && requirement === null);
 }
 
-export async function loadAnalyses() {
-	const response = await env.REQUIREMENT_ANALYSIS.fetch(`${base}/analyses`);
-	const result = await response.json<Result<Analysis[]>>();
-	if (!response.ok || !result.ok || !Array.isArray(result.data))
-		throw new Error('分析结果加载失败');
-	return new Map(
-		result.data.map((row) => [`${row.courseId}:${row.nodeId}:${row.materialId}:${row.sha256}`, row])
+class AnalysisError extends Error {
+	constructor(code: string, readonly status?: number) {
+		super(code);
+	}
+}
+
+function report(error: unknown, target?: string, queued?: number) {
+	// Do not log response bodies or JSON parse exceptions containing document text.
+	const code = error instanceof AnalysisError ? error.message : 'FETCH_FAILED';
+	console.error('REQUIREMENT_ANALYSIS request failed', {
+		path: target ? '/analyses/reanalyze' : '/analyses',
+		target,
+		queued,
+		status: error instanceof AnalysisError ? error.status : undefined,
+		code,
+		cause: error instanceof Error ? error.name : undefined
+	});
+	return code;
+}
+
+async function requestAnalysis<T>(url: string, post = false) {
+	const service = env.REQUIREMENT_ANALYSIS;
+	if (!service) throw new AnalysisError('MISSING_BINDING');
+	const response = post ? await service.fetch(url, { method: 'POST' }) : await service.fetch(url);
+	const result = await response.json<Result<T>>().catch(() => null);
+	if (response.ok && result?.ok === true) return result.data;
+	const code = result?.ok === false ? result.error?.code : null;
+	throw new AnalysisError(
+		code && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : result ? 'INVALID_RESPONSE' : 'INVALID_JSON',
+		response.status
 	);
 }
 
-async function enqueue(path: string) {
-	const response = await env.REQUIREMENT_ANALYSIS.fetch(base + path, { method: 'POST' });
-	const result = await response.json<Result<{ queued: number; nextCursor?: string | null }>>();
-	if (
-		!response.ok ||
-		!result.ok ||
-		!Number.isSafeInteger(result.data.queued) ||
-		result.data.queued < 0
-	)
-		throw new Error('提交分析失败');
-	return result.data;
-}
-
-// Retry first so a fast failure from this backfill isn't immediately retried.
-async function* enqueueAll() {
-	for (const operation of ['retry', 'backfill']) {
-		let after = '';
-		while (true) {
-			const page = await enqueue(`/analyses/${operation}${after ? '?after=' + after : ''}`);
-			yield page.queued;
-			if (page.nextCursor === null) break;
-			if (!page.nextCursor || !/^[0-9a-f]{64}$/.test(page.nextCursor) || page.nextCursor <= after)
-				throw new Error('无效的分析游标');
-			after = page.nextCursor;
-		}
+export async function loadAnalyses() {
+	try {
+		const rows = await requestAnalysis<Analysis[]>(base);
+		if (!Array.isArray(rows)) throw new AnalysisError('INVALID_RESPONSE');
+		return new Map(
+			rows.map((row) => [`${row.courseId}:${row.nodeId}:${row.materialId}:${row.sha256}`, row])
+		);
+	} catch (error) {
+		report(error);
+		return null;
 	}
 }
-
-async function* enqueueCourse(courseId: number) {
-	// The single-file endpoint replaces a task unconditionally. Only use current
-	// downloaded attachments from the binding, never IDs or statuses from the browser.
-	const analyses = await loadAnalyses();
-	const seen = new Set<string>();
-	for (const file of analyses.values()) {
-		if (file.courseId !== courseId || seen.has(file.sha256) || !needsAnalysis(file.status))
-			continue;
-		seen.add(file.sha256);
-		const path = `/courses/${courseId}/materials/${file.nodeId}/${file.materialId}/reanalyze`;
-		yield (await enqueue(path)).queued;
-	}
-}
-
-// Covers overlapping course and bulk submissions in this Web isolate only.
-let submitting = false;
 
 export const reanalyze = (async ({ request }) => {
 	const form = await request.formData().catch(() => null);
@@ -93,18 +85,28 @@ export const reanalyze = (async ({ request }) => {
 	)
 		return fail(400, { target: 'all', queued: 0, error: '无效的课程范围。' });
 
-	if (submitting)
-		return fail(409, { target, queued: 0, error: '已有分析请求正在提交，请稍后刷新。' });
-
-	submitting = true;
+	const url = new URL(base + '/reanalyze');
+	if (target !== 'all') url.searchParams.set('courseId', target);
 	let queued = 0;
 	try {
-		const jobs = target === 'all' ? enqueueAll() : enqueueCourse(Number(target));
-		for await (const count of jobs) queued += count;
-		return { target, queued, error: null };
-	} catch {
-		return fail(502, { target, queued, error: '提交未完成，请刷新查看状态后重试。' });
-	} finally {
-		submitting = false;
+		while (true) {
+			const page = await requestAnalysis<Page>(url.href, true);
+			if (!Number.isSafeInteger(page?.queued) || page.queued < 0)
+				throw new AnalysisError('INVALID_RESPONSE');
+			queued += page.queued;
+			const cursor = page.nextCursor;
+			if (cursor === null) return { target, queued, error: null };
+			if (
+				typeof cursor !== 'string' ||
+				!/^[0-9a-f]{64}$/.test(cursor) ||
+				cursor <= (url.searchParams.get('after') ?? '')
+			)
+				throw new AnalysisError('INVALID_CURSOR');
+			url.searchParams.set('after', cursor);
+		}
+	} catch (error) {
+		const code = report(error, target, queued);
+		const message = code === 'QUEUE_SEND' ? '任务入队失败' : '提交未完成';
+		return fail(502, { target, queued, error: message + '，请刷新查看状态后重试。' });
 	}
 }) satisfies Action;
