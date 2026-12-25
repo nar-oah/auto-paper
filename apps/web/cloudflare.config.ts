@@ -11,6 +11,9 @@ export default {
 		env: {
 			COURSE_SYNC: bindings.worker({
 				worker: 'auto-paper-course-sync'
+			}),
+			REQUIREMENT_ANALYSIS: bindings.worker({
+				worker: 'auto-paper-requirement-analysis'
 			})
 		}
 	}
