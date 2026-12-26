@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { startSync } from "./sync";
+import { expireStaleSync, startSync } from "./sync";
 
 const runId = z.uuid().toLowerCase();
 const platformId = z
@@ -30,6 +30,7 @@ function failure(status: number, code: string, details: { id?: string } = {}, al
 
 async function syncStatus(db: D1Database, id: string, errors: boolean) {
 	if (id === "latest" && !errors) {
+		await expireStaleSync(db);
 		const latest = await db.prepare(`${runSummary} ORDER BY rowid DESC LIMIT 1`).first();
 		return latest ? success(latest) : failure(404, "RUN_NOT_FOUND");
 	}

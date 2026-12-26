@@ -10,8 +10,7 @@ const messageSchema = z.strictObject({ taskId: z.uuid(), revision: z.int().nonne
 const DEAD_LETTER_QUEUE = "auto-paper-course-sync-dlq";
 const MAX_RETRIES = 3;
 
-export async function startSync(env: Env) {
-	const db = env.DB;
+export async function expireStaleSync(db: D1Database) {
 	// Release the lock if neither the consumer nor the DLQ managed to finish a lost job.
 	const stale = await db
 		.prepare(`
@@ -21,6 +20,11 @@ export async function startSync(env: Env) {
 	if (stale) {
 		await abortRun(db, stale, "SYNC_TIMEOUT", "stale");
 	}
+}
+
+export async function startSync(env: Env) {
+	const db = env.DB;
+	await expireStaleSync(db);
 
 	const id = crypto.randomUUID();
 	const taskId = crypto.randomUUID();
