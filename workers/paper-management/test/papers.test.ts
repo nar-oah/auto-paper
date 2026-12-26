@@ -157,6 +157,25 @@ it("discards a partly written replacement after R2 failure and keeps the current
 	expect((await exports.default.fetch(url)).status).toBe(200);
 });
 
+it("checks submission again before publishing and retries failed cleanup", async () => {
+	const put = async (key: string, bytes: ArrayBuffer) => {
+		await env.DB.prepare(
+			"UPDATE courses SET submitted = 1, submitted_at = CURRENT_TIMESTAMP",
+		).run();
+		return env.FILES.put(key, bytes);
+	};
+	const cleanup = vi
+		.fn()
+		.mockRejectedValueOnce(new Error("R2 delete failed"))
+		.mockImplementationOnce((keys: Array<string>) => env.FILES.delete(keys));
+	const bindings = { ...env, FILES: Object.assign({}, env.FILES, { put, delete: cleanup }) };
+	const response = await uploadPaper(request(replacement()), bindings, 1);
+	expect(response.status).toBe(409);
+	expect(cleanup).toHaveBeenCalledTimes(2);
+	expect(await current()).toBeNull();
+	expect(await keys()).toEqual([]);
+});
+
 it("rolls back uploaded objects if the database rejects the final version switch", async () => {
 	const version = await create();
 	const original = await keys();
@@ -202,6 +221,8 @@ it("rejects invalid content, unsafe references and mismatched uploads before any
 		form(source),
 		form(source, [figure, figure]),
 		form(source, [new File(["fake"], "模型.png")]),
+		form(source, [new File([png], "模型.png", { type: "image/jpeg" })]),
+		form(source.replaceAll("模型.png", "模型.jpg"), [new File([png], "模型.jpg")]),
 		form("# 标题\n正文", [figure]),
 		form("# 标题\n正文", [new File([png], "a.svg")]),
 		...[
@@ -213,7 +234,7 @@ it("rejects invalid content, unsafe references and mismatched uploads before any
 			"https://example.com/a.png",
 			"//example.com/a.png",
 			"data:image/png;base64,AAAA",
-		].map((ref) => form("# 标题\n\n![](" + ref + ")", [figure])),
+		].map((ref) => form("# 标题\n\n![](" + ref + ")")),
 		form("# 标题\n\n![图][img]\n\n[img]: https://example.com/fake.jpg"),
 	]) {
 		const response = await exports.default.fetch(request(body));
