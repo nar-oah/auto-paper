@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { academicTerm, paperTitle } from "../src/fields";
+import { academicTerm, paperTitle, paperTitleLines } from "../src/fields";
 
 it.each([
 	["2025-12-31T15:59:59Z", "2025-2026", "1"],
@@ -52,4 +52,31 @@ describe("paper title", () => {
 			expect(paperTitle(markdown)).toBeUndefined();
 		},
 	);
+});
+
+describe("cover title lines", () => {
+	it.each(["题".repeat(15), "AI2026".repeat(5), "题".repeat(12) + "AI2026"])(
+		"keeps a full single line for %s",
+		(title) => {
+			expect(paperTitleLines(title)).toEqual({ paper_title_line1: title, paper_title_line2: "" });
+		},
+	);
+
+	it.each([
+		["中央银行数字货币", "", "对金融市场的影响"],
+		["金融市场风险分析：", "", "股票与债券研究"],
+		["金融市场风险分析", "", "（股票与债券研究）"],
+		["国内资本市场研究", "", "——兼论制度性风险"],
+		["数字金融与OpenBanking", "", "创新模式研究"],
+		["Research on China's", " ", "Foreign Policy"],
+		["Global Models of", " ", "Cross-Country Analysis"],
+		["甲".repeat(15), "", "乙".repeat(15)],
+		["A".repeat(30), " ", "B".repeat(30)],
+		["1".repeat(30), "", "2".repeat(30)],
+	])("balances the title across two lines after %s", (first, space, second) => {
+		expect(paperTitleLines(first + space + second)).toEqual({
+			paper_title_line1: first,
+			paper_title_line2: second,
+		});
+	});
 });

@@ -82,6 +82,17 @@ it("does not write a cover without an H1", async () => {
 	expect((await env.FILES.list()).objects).toEqual([]);
 });
 
+it.each([
+	"题".repeat(31),
+	"A".repeat(61),
+	// No break can fit both lines when the midpoint falls inside a full-width character.
+	"A" + "题".repeat(29) + "B",
+])("rejects %s instead of storing a truncated title", async (title) => {
+	const response = await exports.default.fetch(request({ ...input, markdown: `# ${title}` }));
+	await expectFailure(response, 400, "PAPER_TITLE_TOO_LONG");
+	expect((await env.FILES.list()).objects).toEqual([]);
+});
+
 it("does not write or expose details when rendering fails", async ({ onTestFinished }) => {
 	const render = vi.spyOn(Docxtemplater.prototype, "render").mockImplementationOnce(() => {
 		throw new Error("private details");
