@@ -43,7 +43,8 @@ async function readFile(bucket: R2Bucket, fileKey: string) {
 }
 
 async function readText(bucket: R2Bucket, { fileKey, content, sha256 }: Job) {
-	const bytes = content === null ? await readFile(bucket, fileKey) : new TextEncoder().encode(content).buffer;
+	const bytes =
+		content === null ? await readFile(bucket, fileKey) : new TextEncoder().encode(content).buffer;
 	const digest = await crypto.subtle.digest("SHA-256", bytes);
 	if (Buffer.from(digest).toString("hex") !== sha256) {
 		throw new AnalysisError("HASH_MISMATCH");
