@@ -162,3 +162,17 @@ it('bounds the actual inflated output even when the ZIP directory lies about the
 	view.setUint32(centralDirectory + 24, 1, true);
 	await expect(preparePapers([file('lying.zip', bytes)], courses)).rejects.toThrow('文件大小');
 });
+
+it('does not fall back to names when the manifest is misplaced', async () => {
+	await expect(
+		preparePapers([file('文学.md'), file('sub/manifest.json', manifest(1))], courses)
+	).rejects.toThrow('manifest');
+});
+
+it('checks aggregate declared ZIP size before extraction', async () => {
+	const bytes = zipSync({ '文学.md': strToU8(source) }, { level: 0 });
+	const view = new DataView(bytes.buffer);
+	const centralDirectory = view.getUint32(bytes.length - 6, true);
+	view.setUint32(centralDirectory + 24, 64 * 1024 * 1024 + 1, true);
+	await expect(preparePapers([file('too-large.zip', bytes)], courses)).rejects.toThrow('64 MiB');
+});

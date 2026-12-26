@@ -224,7 +224,7 @@
 									{busy}
 									{submitting}
 									{feedback}
-									onPaper={(action) => paperTools?.run(action, course)}
+									onPaper={(action: PaperAction) => paperTools?.run(action, course)}
 								/>
 							{/each}
 						</div>

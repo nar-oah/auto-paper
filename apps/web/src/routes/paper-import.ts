@@ -58,11 +58,12 @@ export async function preparePapers(
 	targetId?: number
 ): Promise<PaperImport[]> {
 	const entries = await paperFiles(files);
+	const paths = [...entries.keys()];
+	if (paths.some((path) => /(?:^|\/)manifest\.json$/i.test(path) && path !== 'manifest.json'))
+		throw new Error('请将唯一的 manifest.json 和所有 Markdown 放在同一目录下。');
 	const manifestFile = entries.get('manifest.json');
 	const manifest = manifestFile && (await readManifest(manifestFile));
-	const papers = [...entries.keys()].filter(
-		(path) => markdown.test(path) && !/^AGENTS\.md$/i.test(path)
-	);
+	const papers = paths.filter((path) => markdown.test(path) && !/^AGENTS\.md$/i.test(path));
 	if (!papers.length) throw new Error('未找到论文 Markdown，请将 .md 文件放在同一目录下。');
 	if (targetId !== undefined && papers.length !== 1) throw new Error('单门课程只能选择一篇论文。');
 
