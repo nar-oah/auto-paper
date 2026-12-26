@@ -31,7 +31,10 @@ export async function paperRequest(
 	const { method } = request;
 	if (method !== 'GET' && request.headers.get('Origin') !== new URL(request.url).origin)
 		return failure(403, '请从课程页操作。');
-	if (resource !== 'requirements.zip' && (!id || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))))
+	if (
+		resource !== 'requirements.zip' &&
+		(!id || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))
+	)
 		return failure(400, '无效的课程编号。');
 
 	const path = resource === 'requirements.zip' ? '/requirements.zip' : `/courses/${id}/${resource}`;

@@ -120,7 +120,11 @@ async function materials(course: Course, analyses: Analyses) {
 	);
 }
 
-async function loadCourse(course: Course, analyses: Analyses, papers: Awaited<ReturnType<typeof loadPaperStates>>) {
+async function loadCourse(
+	course: Course,
+	analyses: Analyses,
+	papers: Awaited<ReturnType<typeof loadPaperStates>>
+) {
 	const state = papers?.get(course.id);
 	const files = await materials(course, analyses).catch(() => null);
 	return {

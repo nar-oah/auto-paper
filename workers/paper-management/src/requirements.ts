@@ -24,8 +24,10 @@ function fileName(name: string, id: number, used: Set<string>) {
 		Array.from(name.normalize().replaceAll(/[<>:"/\\|?*\p{Cc}]/gu, "_"))
 			.slice(0, 55)
 			.join("")
-			.replace(/^[.\s]+|[.\s]+$/g, "") || "课程";
-	if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(stem)) stem = "_" + stem;
+			.replaceAll(/^[.\s]+|[.\s]+$/g, "") || "课程";
+	if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(stem)) {
+		stem = "_" + stem;
+	}
 	let candidate = stem;
 	let n = 0;
 	while (used.has(candidate.toLowerCase()) || used.has(candidate.toLowerCase() + ".md")) {
@@ -44,7 +46,9 @@ type Source = {
 };
 
 function section(heading: string, lines: Array<string>) {
-	if (!lines.length) return "";
+	if (!lines.length) {
+		return "";
+	}
 	const items = lines.map((line) => "- " + line.replaceAll(/\r?\n/g, "\n  "));
 	return "## " + heading + "\n\n" + items.join("\n");
 }
@@ -53,16 +57,24 @@ function requirements(sources: Array<Source>) {
 	const blocks = new Set<string>();
 	for (const { result } of sources) {
 		// An unprocessed or malformed source must not leave a partial assignment in the ZIP.
-		if (!result) return null;
+		if (!result) {
+			return null;
+		}
 		const analysis = documentAnalysis.safeParse(JSON.parse(result));
-		if (!analysis.success) return null;
+		if (!analysis.success) {
+			return null;
+		}
 		const requirement = analysis.data.requirement;
-		if (!requirement) continue;
+		if (!requirement) {
+			continue;
+		}
 		const { titles, requirements } = requirement;
 		const block = [section("标题候选", titles), section("论文要求", requirements)]
 			.filter(Boolean)
 			.join("\n\n");
-		if (block) blocks.add(block);
+		if (block) {
+			blocks.add(block);
+		}
 	}
 	return blocks.size ? Array.from(blocks).join("\n\n---\n\n") + "\n" : null;
 }
@@ -108,6 +120,8 @@ export async function downloadRequirements(db: D1Database) {
 					? "暂无可下载的完整需求，请检查课程同步和要求分析结果。"
 					: "没有待编写的课程。",
 			);
-	if (skipped.length) response.headers.set("X-Skipped-Courses", skipped.join(","));
+	if (skipped.length) {
+		response.headers.set("X-Skipped-Courses", skipped.join(","));
+	}
 	return response;
 }
