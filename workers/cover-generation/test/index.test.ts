@@ -1,6 +1,7 @@
+import { reset } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import PizZip from "pizzip";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 import worker from "../src/index";
 
 const url = "https://cover-generation/covers";
@@ -10,6 +11,8 @@ const input = {
 	markdown: "    # 示例\n\n# 市场 < 风险 > 收益\n\n正文\n\n# 另一个标题",
 };
 const key = "papers/论文-01/cover.docx";
+
+beforeEach(reset);
 
 function request(body: unknown) {
 	return new Request(url, {
@@ -56,7 +59,7 @@ it("rejects invalid JSON, missing fields and unsafe R2 keys before writing", asy
 		null,
 		{},
 		{ ...input, paperId: 5 },
-		...["", " ", ".", "..", "a/b", "a\\b", "论文".repeat(170)].map((paperId) => ({
+		...["", " ", ".", "..", "a/b", String.raw`a\b`, "论文".repeat(170)].map((paperId) => ({
 			...input,
 			paperId,
 		})),
