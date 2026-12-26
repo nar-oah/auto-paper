@@ -1,4 +1,3 @@
-import { isActionFailure } from '@sveltejs/kit';
 import { render } from 'svelte/server';
 import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import type { ActionData, PageServerLoadEvent } from './$types';
@@ -17,12 +16,15 @@ afterAll(() => vi.unstubAllGlobals());
 afterEach(() => vi.resetAllMocks());
 
 async function renderPage(status: string | null, form: ActionData = null) {
-	sync.mockImplementation(async (url) => {
-		if (url === 'https://course-sync/courses') return Response.json({ ok: true, data: [] });
+	sync.mockImplementation((url) => {
+		if (url === 'https://course-sync/courses')
+			return Promise.resolve(Response.json({ ok: true, data: [] }));
 		if (url !== 'https://course-sync/sync/latest') throw new Error('unexpected request');
-		return status
-			? Response.json({ ok: true, data: { status, startedAt: '2026-01-01 00:00:00' } })
-			: Response.json({ ok: false, error: { code: 'RUN_NOT_FOUND' } }, { status: 404 });
+		return Promise.resolve(
+			status
+				? Response.json({ ok: true, data: { status, startedAt: '2026-01-01 00:00:00' } })
+				: Response.json({ ok: false, error: { code: 'RUN_NOT_FOUND' } }, { status: 404 })
+		);
 	});
 	analysis.mockResolvedValueOnce(Response.json({ ok: true, data: [] }));
 	const data = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
@@ -30,13 +32,13 @@ async function renderPage(status: string | null, form: ActionData = null) {
 	return body;
 }
 
-const syncButton = /<form[^>]*action="\?\/sync"[^>]*>\s*<button[^>]* disabled[ =>]/;
+const disabledSyncButton = /<form[^>]*action="\?\/sync"[^>]*>\s*<button[^>]* disabled[ =>]/;
 
 it('allows a first sync and only reads data on page refresh', async () => {
 	const body = await renderPage(null);
 	expect(body).toContain('action="?/sync"');
 	expect(body).toContain('同步课程</button>');
-	expect(body).not.toMatch(syncButton);
+	expect(body).not.toMatch(disabledSyncButton);
 	expect(body).not.toContain('自动刷新');
 	expect(body).toContain('刷新数据');
 	expect(sync.mock.calls).toEqual([
@@ -56,14 +58,14 @@ it.each([
 		const form = await actions.sync();
 		expect(sync).toHaveBeenCalledExactlyOnceWith('https://course-sync/sync', { method: 'POST' });
 		expect(analysis).not.toHaveBeenCalled();
-		if (isActionFailure(form)) throw new Error('Unexpected submission failure');
+		if ('status' in form) throw new Error('Unexpected submission failure');
 		const body = await renderPage('running', form);
-		expect(body).toMatch(syncButton);
+		expect(body).toMatch(disabledSyncButton);
 		expect(body).toContain(message);
 		expect(body).toContain('自动刷新');
 		expect(body).not.toContain('没有需要分析的资料');
 		const finished = await renderPage('succeeded', form);
-		expect(finished).not.toMatch(syncButton);
+		expect(finished).not.toMatch(disabledSyncButton);
 		expect(finished).not.toContain(message);
 		expect(finished).not.toContain('自动刷新');
 	}
@@ -71,9 +73,9 @@ it.each([
 
 it('disables sync for an active run on page load, even before the first catalog arrives', async () => {
 	const body = await renderPage('running');
-	expect(body).toMatch(syncButton);
+	expect(body).toMatch(disabledSyncButton);
 	expect(body).toContain('自动刷新');
-	expect(body).toMatch(/<button type="button"(?![^>]* disabled)[^>]*>/);
+	expect(body).toMatch(/<button type="button"(?![^>]* disabled[ =>])[^>]*>/);
 });
 
 it.each([
@@ -87,11 +89,11 @@ it.each([
 	else sync.mockResolvedValueOnce(response);
 	const result = await actions.sync();
 	expect(sync).toHaveBeenCalledOnce();
-	if (!isActionFailure(result)) throw new Error('Expected submission failure');
+	if (!('status' in result)) throw new Error('Expected submission failure');
 	expect(result.status).toBe(502);
 	const body = await renderPage('failed', result.data);
 	expect(body).toContain('请刷新查看状态后重试');
 	expect(body).not.toContain('private');
-	expect(body).not.toMatch(syncButton);
+	expect(body).not.toMatch(disabledSyncButton);
 	expect(body).not.toContain('自动刷新');
 });
