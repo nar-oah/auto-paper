@@ -20,7 +20,7 @@
 		pending: boolean;
 	} = $props();
 
-	let dialog: HTMLDialogElement;
+	let dialog = $state<HTMLDialogElement>();
 	let documents: HTMLInputElement;
 	let directory: HTMLInputElement;
 	let target = $state<Course>();
@@ -33,7 +33,7 @@
 		target = course;
 		error = '';
 		results = [];
-		dialog.showModal();
+		dialog?.showModal();
 	}
 
 	async function perform(operation: () => Promise<boolean>) {
@@ -137,7 +137,7 @@
 			type="button"
 			class="shrink-0 cursor-pointer bg-transparent text-sm text-slate-600 hover:text-blue-700 disabled:opacity-50"
 			disabled={pending}
-			onclick={() => dialog.close()}
+			onclick={() => dialog?.close()}
 		>
 			关闭
 		</button>

@@ -9,6 +9,7 @@
 	import CourseCard from './CourseCard.svelte';
 	import SyncStatus from './SyncStatus.svelte';
 	import PaperTools from './PaperTools.svelte';
+	import type { Course, PaperAction } from './paper';
 	import { isSyncing } from './sync';
 
 	let { data, form }: PageProps = $props();
@@ -16,7 +17,7 @@
 	let submitting = $state<string | null>(null);
 	let networkError = $state<ActionData>(null);
 	let feedback = $derived(submitting ? null : (networkError ?? form));
-	let paperTools: PaperTools;
+	let paperTools = $state<{ run(action: PaperAction, course: Course): void }>();
 	let paperBusy = $state(false);
 	let busy = $derived(refreshing || submitting !== null || paperBusy);
 	let groups = $derived.by(() => {
@@ -223,7 +224,7 @@
 									{busy}
 									{submitting}
 									{feedback}
-									onPaper={(action) => paperTools.run(action, course)}
+									onPaper={(action) => paperTools?.run(action, course)}
 								/>
 							{/each}
 						</div>
