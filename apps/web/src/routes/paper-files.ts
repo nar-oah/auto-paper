@@ -78,7 +78,7 @@ export async function paperFiles(input: File[]) {
 			files = await extract(input[0]);
 		} catch (error) {
 			if (error instanceof ArchiveError) throw error;
-			throw new Error('ZIP 解压失败，请检查压缩包是否完整且未加密。');
+			throw new Error('ZIP 解压失败，请检查压缩包是否完整且未加密。', { cause: error });
 		}
 	} else {
 		for (const file of input) {

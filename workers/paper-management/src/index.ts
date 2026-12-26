@@ -40,7 +40,10 @@ export default {
 		try {
 			return await handleRequest(request, env);
 		} catch (error) {
-			if (error instanceof Error && /no such (table: (?:main\.)?papers|column: (?:c\.)?submitted)\b/i.test(error.message)) {
+			if (
+				error instanceof Error &&
+				/no such (table: (?:main\.)?papers|column: (?:c\.)?submitted)\b/i.test(error.message)
+			) {
 				return failure(503, "PAPER_SCHEMA_MISSING", "论文数据表尚未初始化，请先应用数据库迁移。");
 			}
 			return failure(500, "INTERNAL_ERROR", "论文服务请求失败，请刷新后重试。");

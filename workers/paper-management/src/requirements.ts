@@ -1,4 +1,8 @@
-import { ANALYSIS_VERSION, availableMaterial, currentCatalog } from "@auto-paper/analysis-schedule/current";
+import {
+	ANALYSIS_VERSION,
+	availableMaterial,
+	currentCatalog,
+} from "@auto-paper/analysis-schedule/current";
 import { documentAnalysis } from "@auto-paper/analysis-schedule/result";
 import { strToU8 } from "fflate";
 import { archive } from "./archive";
@@ -16,10 +20,11 @@ const instructions = `# 论文源文件规范
 
 function fileName(name: string, id: number, used: Set<string>) {
 	// Reserve both the Markdown file and its potential image directory on case-insensitive disks.
-	let stem = Array.from(name.normalize().replaceAll(/[<>:"/\\|?*\p{Cc}]/gu, "_"))
-		.slice(0, 55)
-		.join("")
-		.replace(/^[.\s]+|[.\s]+$/g, "") || "课程";
+	let stem =
+		Array.from(name.normalize().replaceAll(/[<>:"/\\|?*\p{Cc}]/gu, "_"))
+			.slice(0, 55)
+			.join("")
+			.replace(/^[.\s]+|[.\s]+$/g, "") || "课程";
 	if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(stem)) stem = "_" + stem;
 	let candidate = stem;
 	let n = 0;
@@ -64,8 +69,9 @@ function requirements(sources: Array<Source>) {
 
 export async function downloadRequirements(db: D1Database) {
 	// One snapshot, including incomplete sources that the analysis API normally filters out.
-	const { results } = await db.prepare(
-		`SELECT c.id AS courseId, c.name, a.result
+	const { results } = await db
+		.prepare(
+			`SELECT c.id AS courseId, c.name, a.result
 		FROM courses c
 		LEFT JOIN sync_tasks t ON t.run_id = c.last_run_id AND t.course_id = c.id AND t.type = 'course'
 		LEFT JOIN materials m ON m.course_id = c.id AND m.last_run_id = c.last_run_id
@@ -75,7 +81,9 @@ export async function downloadRequirements(db: D1Database) {
 		WHERE c.last_run_id = ${currentCatalog} AND c.submitted = 0
 			AND NOT EXISTS (SELECT 1 FROM papers p WHERE p.course_id = c.id)
 		ORDER BY c.id, m.node_id, m.id, m.kind`,
-	).bind(ANALYSIS_VERSION).all<Source>();
+		)
+		.bind(ANALYSIS_VERSION)
+		.all<Source>();
 
 	const used = new Set(["agents.md", "manifest.json"]);
 	const skipped = [];
@@ -93,9 +101,13 @@ export async function downloadRequirements(db: D1Database) {
 	}
 	const response = courses.length
 		? archive(files, courses, "requirements.zip")
-		: failure(409, "NO_REQUIREMENTS", skipped.length
-			? "暂无可下载的完整需求，请检查课程同步和要求分析结果。"
-			: "没有待编写的课程。");
+		: failure(
+				409,
+				"NO_REQUIREMENTS",
+				skipped.length
+					? "暂无可下载的完整需求，请检查课程同步和要求分析结果。"
+					: "没有待编写的课程。",
+			);
 	if (skipped.length) response.headers.set("X-Skipped-Courses", skipped.join(","));
 	return response;
 }
