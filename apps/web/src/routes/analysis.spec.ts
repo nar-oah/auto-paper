@@ -25,6 +25,7 @@ const requirement = {
 	submissionTime: '第 16 周前'
 };
 const file = {
+	kind: 'material',
 	nodeId: 2,
 	id: 3,
 	sha256: 'a'.repeat(64),
@@ -33,6 +34,7 @@ const file = {
 	name: '作业'
 };
 const found = {
+	kind: file.kind,
 	courseId: 1,
 	nodeId: file.nodeId,
 	materialId: file.id,
@@ -48,7 +50,10 @@ function ok(data: unknown) {
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	const files = [file, { ...file, id: 4 }, { ...file, id: 5, status: 'failed', sha256: null }];
+	mockCourses([file, { ...file, id: 4 }, { ...file, id: 5, status: 'failed', sha256: null }]);
+});
+
+function mockCourses(files: unknown[]) {
 	sync.mockImplementation((url) => {
 		switch (new URL(url).pathname) {
 			case '/courses':
@@ -71,7 +76,7 @@ beforeEach(() => {
 				throw new Error('unexpected request');
 		}
 	});
-});
+}
 
 async function renderCard() {
 	const { courses } = await load({ setHeaders: vi.fn() } as unknown as PageServerLoadEvent);
@@ -114,6 +119,33 @@ it('shows every paper and submission detail alongside the corresponding original
 	expect(html).toContain('/courses/1/materials/2/3/file');
 	expect(html).toContain('/courses/1/materials/2/4/file');
 	expect(html).not.toContain('/courses/1/materials/2/5/file');
+});
+
+it('shows escaped assessment text and retries failed analyses independently of same-ID files', async () => {
+	const exam = {
+		...file,
+		kind: 'exam',
+		extension: null,
+		name: '期末考试',
+		content: '题目 <b>示例</b>\n第二行'
+	};
+	const work = { ...exam, kind: 'work', name: '期末作业', content: '论文正文要求' };
+	mockCourses([file, exam, work]);
+	analysis.mockResolvedValue(
+		ok([
+			found,
+			{ ...found, kind: 'exam', status: 'failed', requirement: null },
+			{ ...found, kind: 'work' }
+		])
+	);
+	const html = await renderCard();
+	expect(html).toContain('2 份');
+	expect(html).toContain('分析失败');
+	expect(html).toContain('题目 &lt;b>示例&lt;/b>\n第二行');
+	expect(html).toContain(work.content);
+	expect(html.match(/查看原文/g)).toHaveLength(2);
+	expect(html.match(/下载原件：/g)).toHaveLength(1);
+	expect(html).not.toMatch(/<button[^>]*name="target"[^>]* disabled[ =>]/);
 });
 
 it('ignores stale content, other courses, other nodes and successful negatives', async () => {
