@@ -43,12 +43,21 @@ export class PaperTitleTooLongError extends Error {}
 export function paperTitleLines(title: string) {
 	const breaks = [];
 	let width = 0;
+	let gap = 0;
 	for (const { segment, index } of graphemes.segment(title)) {
-		if (width <= lineWidth) {
-			breaks.push({ index, width });
+		const units = segment.charCodeAt(0) < 128 ? 1 : 2;
+		// A space between words takes up room only if it stays on the same line.
+		if (/^\s/u.test(segment)) {
+			gap += units;
+			continue;
 		}
-		width += segment.charCodeAt(0) < 128 ? 1 : 2;
-		if (width > 2 * lineWidth) {
+		if (width <= lineWidth) {
+			breaks.push({ index, left: width, rightStart: width + gap });
+		}
+		width += gap + units;
+		gap = 0;
+		// Even the latest possible break must leave enough room for the rest.
+		if (width - breaks.at(-1)!.rightStart > lineWidth) {
 			throw new PaperTitleTooLongError("Paper title exceeds two lines");
 		}
 	}
@@ -58,17 +67,17 @@ export function paperTitleLines(title: string) {
 
 	let split = 0;
 	let bestScore = Infinity;
-	for (const { index, width: left } of breaks) {
-		const right = width - left;
+	for (const { index, left, rightStart } of breaks) {
+		const right = width - rightStart;
 		if (right > lineWidth) {
 			continue;
 		}
 		const before = title.slice(0, index);
 		const after = title.slice(index);
-		const breaksWord = /[a-zA-Z0-9]$/.test(before) && /^[a-zA-Z0-9]/.test(after);
+		const breaksWord = /[a-z0-9'’-]$/i.test(before) && /^[a-z0-9'’-]/i.test(after);
 		const breaksPunctuation =
-			/[\p{Ps}\p{Pi}]\s*$/u.test(before) ||
-			/^\s*[\p{Pe}\p{Pf}，。！？、：；…,.!?:;%％]/u.test(after);
+			/[\p{Ps}\p{Pi}—]\s*$/u.test(before) ||
+			/^[\p{Pe}\p{Pf}，。！？、：；…,.!?:;%％]/u.test(after);
 		// Prefer a clean break over perfect balance whenever both lines fit.
 		const score = Math.abs(left - right) + (breaksWord || breaksPunctuation ? lineWidth : 0);
 		if (score <= bestScore) {
@@ -76,11 +85,8 @@ export function paperTitleLines(title: string) {
 			split = index;
 		}
 	}
-	if (!split) {
-		throw new PaperTitleTooLongError("Paper title exceeds two lines");
-	}
 	return {
 		paper_title_line1: title.slice(0, split).trimEnd(),
-		paper_title_line2: title.slice(split).trimStart(),
+		paper_title_line2: title.slice(split),
 	};
 }
