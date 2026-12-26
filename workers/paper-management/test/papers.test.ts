@@ -38,9 +38,13 @@ beforeEach(async () => {
 function form(text: string, images: Array<File> = [], name = fileName) {
 	const body = new FormData();
 	body.set("markdown", new File([text], name, { type: "text/markdown" }));
-	for (const image of images) {body.append("images", image);}
+	for (const image of images) {
+		body.append("images", image);
+	}
 	return body;
 }
+
+const replacement = () => form("新论文\n===\n\n新正文");
 
 function request(body: FormData, version?: string) {
 	return new Request(url, {
@@ -103,7 +107,7 @@ it("stores the title, immutable keys and checksums, and downloads the original r
 
 it("requires an exact confirmation, removes retired files, and preserves submission on replacement and deletion", async () => {
 	const version = await create();
-	const replacement = () => form("新论文\n===\n\n新正文");
+
 	for (const invalid of [undefined, "none", "stale"]) {
 		expect((await exports.default.fetch(request(replacement(), invalid))).status).toBe(409);
 	}
@@ -172,7 +176,7 @@ it("only publishes one of two competing uploads and discards the losing version"
 			exports.default.fetch(request(form("# " + title + "\n\n正文"), version)),
 		),
 	);
-	expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
+	expect(responses.map(({ status }) => status).sort((a, b) => a - b)).toEqual([200, 409]);
 	expect(await keys()).toEqual([`papers/1/${await current()}/${fileName}`]);
 });
 
@@ -189,6 +193,8 @@ it("rejects invalid content, unsafe references and mismatched uploads before any
 		form("# 标题\n正文", [], "../课程.md"),
 		form("## 论文要求\n内容"),
 		form("# 标题"),
+		form("# <i></i>\n\n正文"),
+		form("# ![伪标题](./管理学原理/模型.png)\n\n正文", [figure]),
 		form("# 标题\n正文\n\n# 第二个"),
 		form("# 标题\n\n> # 第二个\n\n正文"),
 		form("# 标题\n\n<img src='https://example.com/a.png'>"),

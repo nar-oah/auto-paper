@@ -1,6 +1,6 @@
-import { archive } from "./archive";
+import { currentCatalog } from "@auto-paper/analysis-schedule/current";
 import { z } from "zod";
-import { currentCatalog } from "./catalog";
+import { archive } from "./archive";
 import { failure, success } from "./http";
 import { readUpload, UploadError } from "./validation";
 
@@ -73,14 +73,14 @@ export async function uploadPaper(request: Request, env: Env, courseId: number) 
 		return conflict();
 	}
 
-	const upload = await readUpload(request).catch((error: unknown) => {
+	let upload;
+	try {
+		upload = await readUpload(request);
+	} catch (error) {
 		if (error instanceof UploadError) {
 			return failure(error.status, error.code, error.message);
 		}
 		throw error;
-	});
-	if (!("markdown" in upload)) {
-		return upload;
 	}
 	const { fileName, title, assets, markdown } = upload;
 	const version = crypto.randomUUID();

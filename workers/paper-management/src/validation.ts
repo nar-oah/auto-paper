@@ -76,6 +76,7 @@ function imagePath(href: string, directory: string) {
 	}
 	const parts = path.split("/");
 	if (
+		href.includes("#") ||
 		parts.length !== 2 ||
 		parts[0] !== directory ||
 		!safeName(parts[1]) ||
@@ -111,6 +112,9 @@ function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		}
 		if (token.type === "image" && typeof token.href === "string") {
 			paths.add(imagePath(token.href, directory));
+			if (paths.size > 20) {
+				throw new UploadError("FILE_TOO_LARGE", "每门课最多 20 张图片。", 413);
+			}
 		}
 		if (token.type === "html" && /<\s*(img|picture|source|svg|image|h1|base)\b/i.test(token.raw)) {
 			throw new UploadError("INVALID_HTML", "请使用 Markdown 标题和图片语法。");
@@ -120,13 +124,15 @@ function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		}
 	});
 	const parser = new Parser();
+	parser.textRenderer.html = () => "";
+	parser.textRenderer.image = () => "";
 	parser.textRenderer.text = (token) =>
 		token.type === "text" ? decodeHTMLStrict(token.raw) : token.text;
 	const title = parser
 		.parseInline(heading.tokens, parser.textRenderer)
 		.replaceAll("\n", " ")
 		.trim();
-	if (!title || !/[^\s\p{Cf}]/u.test(title) || /\p{Cc}/u.test(title)) {
+	if (!/[^\s\p{Cf}]/u.test(title) || /\p{Cc}/u.test(title)) {
 		throw badTitle;
 	}
 	if (!tokens.some((token) => !["heading", "space", "hr", "html", "def"].includes(token.type))) {
