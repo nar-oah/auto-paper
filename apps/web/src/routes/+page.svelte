@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import campus from '#lib/assets/campus.svg';
@@ -7,6 +8,7 @@
 	import AnalysisFeedback from './AnalysisFeedback.svelte';
 	import CourseCard from './CourseCard.svelte';
 	import SyncStatus from './SyncStatus.svelte';
+	import { isSyncing } from './sync';
 
 	let { data, form }: PageProps = $props();
 	let refreshing = $state(false);
@@ -14,9 +16,8 @@
 	let networkError = $state<ActionData>(null);
 	let feedback = $derived(submitting ? null : (networkError ?? form));
 	let busy = $derived(refreshing || submitting !== null);
-	let syncing = $derived(
-		data.latest?.status === 'running' || (!data.latest && !!form?.syncMessage)
-	);
+	let syncBeforeRefresh = $state(untrack(() => !!form?.syncMessage));
+	let syncing = $derived(isSyncing(data.latest, syncBeforeRefresh));
 	let analyzing = $derived(data.courses?.some((course) => course.analyzing));
 	let visibilityState = $state<DocumentVisibilityState>();
 
@@ -32,6 +33,7 @@
 					networkError = target === 'sync' ? { syncError: error } : { target, queued: 0, error };
 					return;
 				}
+				syncBeforeRefresh = syncing || (target === 'sync' && result.type === 'success');
 				await update({ refreshAll: true });
 			} finally {
 				submitting = null;
@@ -46,6 +48,7 @@
 
 	async function refresh() {
 		if (busy) return;
+		syncBeforeRefresh = syncing;
 		refreshing = true;
 		try {
 			await refreshAll();
