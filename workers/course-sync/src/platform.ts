@@ -206,7 +206,8 @@ export class Platform {
 		const response = await this.request(path, { platform: 'Android', version: '1.4.8', token: this.token, ...fields });
 		const data = await json(response);
 		const { result, msg, status, _code } = checkResponse(data);
-		if (schema === assessmentList && ((status !== undefined && status !== true) || (_code !== undefined && _code !== 0 && _code !== '0'))) {
+		if ((path === '/api/node/exam.json' || path === '/api/node/work.json') &&
+			((status !== undefined && status !== true) || (_code !== undefined && _code !== 0 && _code !== '0'))) {
 			if (/未开始|未开放|未到.*时间/.test(msg ?? '')) throw new SyncError('ASSESSMENT_NOT_OPEN');
 			throw new SyncError('INVALID_RESPONSE');
 		}

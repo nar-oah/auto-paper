@@ -18,7 +18,7 @@ CREATE TABLE materials_new (
   synced_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (course_id, node_id, kind, id),
   CHECK (CASE WHEN kind = 'material' THEN extension IS NOT NULL AND content IS NULL
-              ELSE extension IS NULL AND r2_key IS NULL AND (status = 'failed' OR length(content) > 0 AND content IS NOT NULL) END)
+              ELSE extension IS NULL AND r2_key IS NULL AND (status = 'failed' OR coalesce(length(content), 0) > 0) END)
 );
 
 INSERT INTO materials_new (course_id, node_id, node_name, id, name, file_name, upload_path, extension,
