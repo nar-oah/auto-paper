@@ -93,7 +93,7 @@ describe('course sync worker', () => {
 		s.school.chapters = () => result([{ nodeList: [{ ...exam, tabFile: true }, work] }]);
 		const content = '写期末论文\n参考附件';
 		const bytes = new TextEncoder().encode(content);
-		const hash = Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
+		const hash = 'f262c6ee31c30405dc2bd50f16c59066251512ee4cbda2c8aa64a7e08ca43784';
 		await s.start();
 		await s.deliver();
 		await s.deliver();
@@ -111,7 +111,8 @@ describe('course sync worker', () => {
 		expect(JSON.stringify(materials)).not.toMatch(/mock-token|private|taiskeji/);
 		expect((await env.FILES.list()).objects).toHaveLength(1);
 		expect(s.http.mock.calls.filter(([url]) => String(url).includes('s3.taiskeji.com'))).toHaveLength(1);
-		expect(await (await s.request('/courses/1/materials/1516722/5/file')).text()).toBe('content-/5.docx');
+		const original = await s.request('/courses/1/materials/1516722/5/file');
+		expect(new TextDecoder().decode(await original.arrayBuffer())).toBe('content-/5.docx');
 		expect((await s.request('/courses/1/materials/1516719/6/file')).status).toBe(404);
 		expect(s.sendAnalysis).toHaveBeenCalledTimes(2);
 		expect(await env.DB.prepare('SELECT status FROM document_analyses WHERE sha256 = ?').bind(hash).first('status')).toBe('queued');
