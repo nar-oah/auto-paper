@@ -1,6 +1,6 @@
 # Auto Paper
 
-[课程同步](workers/course-sync/README.md)将课程和资料保存到 D1 和私有 R2，通过队列通知[论文要求分析](workers/requirement-analysis/README.md)。[课程页](apps/web/README.md)通过两个 Service Binding 读取结果和下载原件。两个 Worker 共用[分析任务调度模块](packages/analysis-schedule/schedule.ts)和[数据库迁移](migrations/)。
+[课程同步](workers/course-sync/README.md)将课程和资料保存到 D1 和私有 R2，通过队列通知[论文要求分析](workers/requirement-analysis/README.md)。[课程页](apps/web/README.md)通过两个 Service Binding 提交任务、读取结果和下载原件。两个 Worker 共用[分析任务调度模块](packages/analysis-schedule/schedule.ts)和[数据库迁移](migrations/)。
 
 ## 安装与检查
 
@@ -47,4 +47,4 @@ curl -fsS http://127.0.0.1:8787/courses
 curl -fsS http://127.0.0.1:8791/analyses
 ```
 
-远程 AI 默认关闭。**真实同步可能启动学校的考试或作业计时。** 仅在确认允许后，按照[真实联调说明](workers/course-sync/README.md#配置与真实联调)准备 Secrets、启用所需的 AI 绑定并运行 `pnpm verify:sync`。日常验证使用 `pnpm test`。
+远程 AI 默认关闭。首页的“同步课程”可手动发起全量同步，“刷新数据”只读取已有数据。**真实同步可能启动学校的考试或作业计时。** 仅在确认允许后，按照[真实联调说明](workers/course-sync/README.md#配置与真实联调)准备 Secrets、启用所需的 AI 绑定并运行 `pnpm verify:sync`。日常验证使用 `pnpm test`。

@@ -30,7 +30,7 @@ pnpm build:sync
 | `STUDENT_ID`、`STUDENT_PASSWORD` | 学校账号与密码，使用 Secrets                                                                                                                                        |
 | `SESSION_KEY`                    | 高熵随机 Secret，UTF-8 编码至少 32 字节，所有消费者使用同一个值                                                                                                     |
 
-**真实全量同步（含 `verify:sync`）可能开始尚未作答的考试或作业，触发学校的计时。** 测试请优先使用上面的 Vitest 模拟环境。真实联调会访问学校、消耗 Workers AI 额度，并将同步结果写入本地 D1 和 R2。
+**真实全量同步（含首页“同步课程”和 `verify:sync`）可能开始尚未作答的考试或作业，触发学校的计时。** 测试请优先使用上面的 Vitest 模拟环境。真实联调会访问学校、消耗 Workers AI 额度，并将同步结果写入本地 D1 和 R2。
 
 1. 已有 `workers/course-sync/.dev.vars` 时保留原文件。首次配置可运行 `cp -n workers/course-sync/.dev.vars.example workers/course-sync/.dev.vars`，再填写三个 Secret。新建本地密钥可用 `openssl rand -base64 32`，请勿在同步中途轮换密钥。
 2. 运行 `pnpm db:migrate:local`。如需分析同步得到的文件，先阅读[分析 Worker 的本地验证说明](../requirement-analysis/README.md#本地验证)，启动分析消费者。使用同一工作树的根脚本，让两个进程共享 D1、R2 和开发注册目录。
@@ -77,7 +77,7 @@ curl -sS -D - -o /dev/null "$base/courses/$course_id/materials/$node_id/$materia
 
 | 请求                                                  | 返回值                                                                                                                                  |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /sync`                                          | 无请求体。创建批次并投递发现任务，202 返回 `data.id`。已有运行中批次时返回 409 和 `error.id`                                            |
+| `POST /sync`                                          | 无请求体。创建批次并投递发现任务，202 返回 `data.id`。已有运行中的批次时返回 409（`SYNC_IN_PROGRESS`）和 `error.id`                     |
 | `GET /sync/latest`、`GET /sync/:id`                   | 批次 ID、状态、课程总数、处理数、成功数、失败数、开始与结束时间、错误码                                                                 |
 | `GET /sync/:id/errors`                                | 按记录顺序返回任务、课程、节点、资料来源和 ID、错误码及时间。无对应上下文的 ID 为 null                                                  |
 | `GET /courses`                                        | 最新一次已取得课程列表的批次中，每门课的 `id`、`name`、`lastRunId`、`updatedAt`、`syncStatus`、`candidateCount`                         |
@@ -88,10 +88,12 @@ JSON 成功响应包含 `ok: true` 和 `data`，失败格式为 `{"ok":false,"er
 
 批次状态为 `running`、`succeeded`、`partial` 或 `failed`。课程任务状态为 `queued`、`running`、`succeeded` 或 `failed`。课程列表发布后，候选数随本批次进度增加，包含 `downloaded` 和 `failed` 两类记录。课程列表获取失败时仍可查看上一次成功取得的列表。未出现在新列表中的旧课与旧附件不再通过当前接口提供。
 
-SvelteKit 服务端可直接使用现有绑定。Service Binding URL 的主机名仅用于构造请求，浏览器不应直连此 Worker。将来向浏览器开放入口时，调用方需要先做用户鉴权。
+首页的“同步课程”通过 SvelteKit Server Action 调用现有绑定。Service Binding URL 的主机名仅用于构造请求，浏览器不直连此 Worker。请在站点入口限制访问权限。
 
 ```ts
-const response = await platform.env.COURSE_SYNC.fetch("https://course-sync/sync", {
+import { env } from "cloudflare:workers";
+
+const response = await env.COURSE_SYNC.fetch("https://course-sync/sync", {
 	method: "POST",
 });
 const result = await response.json();
@@ -99,7 +101,7 @@ const result = await response.json();
 
 ## 任务、存储和故障处理
 
-- D1 部分唯一索引限制同一时间只有一个运行中的批次。启动时若旧批次两小时没有进展，会将其标为 `SYNC_TIMEOUT` 并清除会话。这项检查由下一次启动触发。
+- D1 部分唯一索引限制同一时间只有一个运行中的批次。`POST /sync` 和 `GET /sync/latest` 都会检查运行中的批次。若超过两小时没有进展，系统会将批次标为失败，记录 `SYNC_TIMEOUT`，清除会话并释放同步锁。
 - 登录与所有学校 API 共用 tough-cookie 会话。通过 SHA-256 将高熵 `SESSION_KEY` 转为 AES-256 密钥，再用 AES-GCM、随机 12 字节 IV 和批次 ID 附加认证数据加密 CookieJar 与 token。每次保存更新密文，结束时清空。队列消息只含任务 UUID 和进度版本。
 - 同一节点分别检查 `tabFile`、`tabExam` 和 `tabWork`，只处理严格为 `true` 的入口。考试和作业从列表链接提取 `examId` 或 `workId`，只读取可开始（`flag=0`）和进行中（`flag=1`）的任务。仅在可开始且入口页显示有效的开始按钮时请求开始，结果不确定时不重发。不会答题、提交或访问题目正文中的链接。
 - 考试和作业每项预留最多 4 次学校请求、2 次 D1 写入及 4 次分析投递和异常处理操作。开始前先保存游标标记，防止消息重投时重复开始。正文按 UTF-8 计算 SHA-256 和大小，直接进入分析，无需 Word 解析或 R2。
@@ -116,4 +118,4 @@ const result = await response.json();
 
 仅在准备发布时，在根目录通过 `pnpm db:list:remote` 核对待执行迁移，再用 `pnpm db:migrate:remote` 应用。复用现有 D1、R2、主队列、死信队列、AI 与 Secrets。确认消费者没有冲突，并按分析 Worker、同步 Worker、Web 的顺序发布。同步 Worker 的根脚本为 `pnpm deploy:sync`。
 
-发布前等待当前同步结束，确认共享 D1 已按顺序应用至 `0003_assessment_content.sql`，分析队列及其消费者已就绪。分析版本变更后同时更新两个 Worker。保持 `workersDev: false`、`previewUrls: false`、R2 私有且不添加公网路由。课程同步沿用每周一 UTC 00:00 的定时任务。
+发布前等待当前同步结束，确认共享 D1 已按顺序应用至 `0003_assessment_content.sql`，分析队列及其消费者已就绪。分析版本变更后同时更新两个 Worker。保持 `workersDev: false`、`previewUrls: false`、R2 私有且不添加公网路由。课程同步仅由 `POST /sync` 手动触发。

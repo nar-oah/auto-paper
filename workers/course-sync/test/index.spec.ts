@@ -1,9 +1,4 @@
-import {
-	createExecutionContext,
-	createMessageBatch,
-	createScheduledController,
-	getQueueResult,
-} from "cloudflare:test";
+import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 import { processCourse } from "../src/course";
@@ -301,7 +296,7 @@ describe("course sync worker", () => {
 		expect(s.http).not.toHaveBeenCalled();
 		const busy = await s.request("/sync", "POST");
 		expect(busy.status).toBe(409);
-		expect(await busy.json()).toMatchObject({ error: { id } });
+		expect(await busy.json()).toMatchObject({ ok: false, error: { code: "SYNC_IN_PROGRESS", id } });
 		expect(s.pending).toHaveLength(1);
 		const discover = s.pending[0];
 		expect(await s.deliver()).toEqual([]);
@@ -650,6 +645,48 @@ describe("course sync worker", () => {
 		).toBe("SYNC_TIMEOUT");
 	});
 
+	it("closes a stalled sync on GET /sync/latest and lets the next manual sync start", async () => {
+		const s = simulation();
+		const id = await s.start();
+		await s.deliver();
+		await env.DB.prepare("UPDATE sync_runs SET touched_at = datetime('now', '-121 minutes')").run();
+		const latest = await s.latest();
+		expect(latest).toMatchObject({
+			data: {
+				id,
+				status: "failed",
+				error: "SYNC_TIMEOUT",
+				failedCourses: 1,
+				finishedAt: expect.any(String),
+			},
+		});
+		expect(await env.DB.prepare("SELECT session FROM sync_runs").first("session")).toBeNull();
+		expect(
+			await env.DB.prepare("SELECT status, error FROM sync_tasks WHERE type = 'course'").first(),
+		).toEqual({
+			status: "failed",
+			error: "SYNC_TIMEOUT",
+		});
+		expect(await s.latest()).toEqual(latest);
+		expect(await (await s.request(`/sync/${id}/errors`)).json()).toMatchObject({
+			data: [{ code: "SYNC_TIMEOUT" }],
+		});
+		expect(s.send).toHaveBeenCalledTimes(1);
+		await s.start();
+	});
+
+	it("keeps a long-running sync active when its last heartbeat is recent", async () => {
+		const s = simulation();
+		const id = await s.start();
+		await env.DB.prepare(
+			"UPDATE sync_runs SET started_at = datetime('now', '-3 hours'), touched_at = datetime('now', '-119 minutes')",
+		).run();
+		expect(await s.latest()).toMatchObject({ data: { id, status: "running" } });
+		expect((await s.request("/sync", "POST")).status).toBe(409);
+		await s.drain();
+		expect(await s.latest()).toMatchObject({ data: { id, status: "succeeded" } });
+	});
+
 	it("does not let a racing discovery dead letter abort a published catalog", async () => {
 		const s = simulation();
 		await s.start();
@@ -660,10 +697,10 @@ describe("course sync worker", () => {
 		expect(await s.latest()).toMatchObject({ data: { status: "succeeded", succeededCourses: 1 } });
 	});
 
-	it("handles scheduled discovery, empty catalogs and more than one queue batch", async () => {
+	it("handles empty catalogs and more than one queue batch", async () => {
 		const s = simulation();
 		s.school.courses = () => result([]);
-		await worker.scheduled(createScheduledController(), s.bindings);
+		await s.start();
 		await s.drain();
 		expect(await s.latest()).toMatchObject({ data: { status: "succeeded", totalCourses: 0 } });
 		s.school.courses = () => result(links(102));

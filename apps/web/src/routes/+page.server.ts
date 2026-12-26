@@ -1,10 +1,30 @@
+import { fail } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import type { Actions, PageServerLoad } from './$types';
 import { loadAnalyses, needsAnalysis, reanalyze, type MaterialKind } from './analysis.server';
 
-export const actions = { reanalyze } satisfies Actions;
-
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code: string } };
+
+async function sync() {
+	try {
+		const response = await env.COURSE_SYNC.fetch('https://course-sync/sync', { method: 'POST' });
+		const result = await response.json<Result<{ id: string }>>();
+		if (
+			response.status === 202 &&
+			result.ok === true &&
+			typeof result.data?.id === 'string' &&
+			result.data.id
+		)
+			return { syncMessage: '课程同步任务已提交。' };
+		if (response.status === 409 && result.ok === false && result.error?.code === 'SYNC_IN_PROGRESS')
+			return { syncMessage: '课程同步已在进行中。' };
+	} catch {
+		// The Worker may have accepted the request even if its response was lost.
+	}
+	return fail(502, { syncError: '无法确认课程同步是否已提交，请刷新查看状态后重试。' });
+}
+
+export const actions = { sync, reanalyze } satisfies Actions;
 
 type SyncRun = {
 	status: 'running' | 'succeeded' | 'partial' | 'failed';

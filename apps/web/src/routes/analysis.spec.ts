@@ -118,6 +118,8 @@ it('shows every paper and submission detail alongside the corresponding original
 		expect(html).toContain(text);
 	expect(html).toContain('/courses/1/materials/2/3/file');
 	expect(html).toContain('/courses/1/materials/2/4/file');
+	expect(html.match(/<details\b/g)).toHaveLength(2);
+	expect(html).not.toMatch(/<details[^>]*\bopen\b/);
 	expect(html).not.toContain('/courses/1/materials/2/5/file');
 });
 
