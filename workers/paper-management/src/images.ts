@@ -3,14 +3,14 @@ export function isPng(bytes: ArrayBuffer) {
 	const data = new DataView(bytes);
 	if (
 		bytes.byteLength < 33 ||
-		data.getUint32(0) !== 0x89504e47 ||
-		data.getUint32(4) !== 0x0d0a1a0a
+		data.getUint32(0) !== 0x89_50_4e_47 ||
+		data.getUint32(4) !== 0x0d_0a_1a_0a
 	) {
 		return false;
 	}
-	const ihdr = 0x49484452;
-	const idat = 0x49444154;
-	const iend = 0x49454e44;
+	const ihdr = 0x49_48_44_52;
+	const idat = 0x49_44_41_54;
+	const iend = 0x49_45_4e_44;
 	if (
 		data.getUint32(8) !== 13 ||
 		data.getUint32(12) !== ihdr ||

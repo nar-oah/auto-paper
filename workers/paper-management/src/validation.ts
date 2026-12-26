@@ -1,6 +1,6 @@
 import { decodeHTMLStrict } from "entities";
 import { marked, Parser } from "marked";
-import type { MarkedToken, Token, Tokens } from "marked";
+import type { Token, Tokens } from "marked";
 import { isJpeg, isPng } from "./images";
 
 const mib = 1024 * 1024;
@@ -92,32 +92,6 @@ function imagePath(href: string, directory: string) {
 
 const visible = /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}]/u;
 
-function hasBodyText(item: Token): boolean {
-	// No custom lexer extensions. Skip headings and image alt text, including their children.
-	const token = item as MarkedToken;
-	switch (token.type) {
-		case "heading":
-		case "image":
-			return false;
-		case "table":
-			return [token.header, ...token.rows].some((row) =>
-				row.some((cell) => cell.tokens.some(hasBodyText)),
-			);
-		case "list":
-			return token.items.some(hasBodyText);
-		case "code":
-		case "codespan":
-		case "escape":
-			return visible.test(token.text);
-		case "text":
-			return token.tokens
-				? token.tokens.some(hasBodyText)
-				: visible.test(decodeHTMLStrict(token.raw));
-		default:
-			return "tokens" in token && token.tokens.some(hasBodyText);
-	}
-}
-
 function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 	let text: string;
 	try {
@@ -137,9 +111,26 @@ function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		throw badTitle;
 	}
 	const paths = new Set<string>();
+	const excluded = new Set<Token>();
+	let hasBody = false;
 	void marked.walkTokens(tokens, (token) => {
 		if (token.type === "heading" && token.depth === 1 && token !== heading) {
 			throw badTitle;
+		}
+		// walkTokens visits block and inline children, including GFM cells and image alt text.
+		if (token.type === "heading" || token.type === "image" || excluded.has(token)) {
+			if ("tokens" in token) {
+				for (const child of token.tokens ?? []) {
+					excluded.add(child);
+				}
+			}
+		} else if (token.type === "text" && !token.tokens?.length) {
+			hasBody ||= visible.test(decodeHTMLStrict(token.raw));
+		} else if (
+			(token.type === "code" || token.type === "codespan" || token.type === "escape") &&
+			typeof token.text === "string"
+		) {
+			hasBody ||= visible.test(token.text);
 		}
 		if (token.type === "image" && typeof token.href === "string") {
 			paths.add(imagePath(token.href, directory));
@@ -166,7 +157,7 @@ function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 	if (!visible.test(title) || /\p{Cc}/u.test(title)) {
 		throw badTitle;
 	}
-	if (!tokens.some(hasBodyText)) {
+	if (!hasBody) {
 		throw new UploadError("INVALID_MARKDOWN", "请在标题之外提供论文正文。");
 	}
 	return { title, paths };
