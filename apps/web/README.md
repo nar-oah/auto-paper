@@ -7,7 +7,7 @@ SvelteKit 服务端通过 `cloudflare.config.ts` 配置的两个 Service Binding
 
 一门课中至少有一份资料分析成功且 `requirement` 非空，课程才显示“已获取论文要求”。每份要求可独立展开或收起，题目和要求按原顺序展示，未给出的提交信息显示“未说明”。附件可下载原件，考试和作业可展开查看原文。
 
-资料区分未分析、等待分析、分析中、已识别、已分析但未发现论文要求、分析失败和获取失败。分析服务不可用时，仍可查看考试和作业原文、下载已同步的附件。页面会提示加载错误，单条结果格式异常只影响对应的资料。若提示论文分析数据表尚未初始化，请检查两个 Worker 是否绑定了同一 D1 数据库，并确认已应用[数据库迁移](../../workers/course-sync/migrations)。
+资料区分未分析、等待分析、分析中、已识别、已分析但未发现论文要求、分析失败和获取失败。分析服务不可用时，仍可查看考试和作业原文、下载已同步的附件。页面会提示加载错误，单条结果格式异常只影响对应的资料。若提示论文分析数据表尚未初始化，请检查两个 Worker 是否绑定了同一 D1 数据库，并确认已应用[数据库迁移](../../migrations)。
 
 ## 手动分析
 
@@ -35,10 +35,10 @@ pnpm build
 测试使用本地模拟绑定，覆盖按钮状态、课程范围校验、分页、并发提交和错误反馈，不访问学校或调用模型。联调时在仓库根目录应用本地迁移，再分别在三个终端运行以下开发命令。
 
 ```sh
-pnpm --dir workers/course-sync exec wrangler d1 migrations apply auto-paper-db --local
-pnpm dev:sync --local --env-file .dev.vars.example --ip 127.0.0.1 --port 8787
-pnpm dev:analysis --host 127.0.0.1 --port 8791
+pnpm db:migrate:local
+pnpm dev:analysis
+pnpm dev:sync
 pnpm dev:web --host 127.0.0.1
 ```
 
-根目录的开发脚本让 Wrangler 与 Cloudflare Vite 插件共用 `.wrangler/registry`，分析服务的 Vite 配置允许 Service Binding 使用的主机名 `requirement-analysis`。若单独在子项目启动，需将三个进程的 `CLOUDFLARE_DEV_REGISTRY_PATH` 设为同一绝对路径。
+根脚本使用项目级 `.cloudflare/registry/`，两个 Worker 的 Vite 配置分别允许内部主机名 `course-sync` 和 `requirement-analysis`。若单独在子项目启动，需将三个进程的 `CLOUDFLARE_DEV_REGISTRY_PATH` 设为同一绝对路径。首次升级时先按[根目录说明](../../README.md#d1-与本地存储)保留已有本地数据。
