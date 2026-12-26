@@ -1,6 +1,7 @@
 import { decodeHTMLStrict } from "entities";
 import { marked, Parser } from "marked";
-import type { Tokens } from "marked";
+import type { MarkedToken, Token, Tokens } from "marked";
+import { isJpeg, isPng } from "./images";
 
 const mib = 1024 * 1024;
 const maxRequest = 17 * mib;
@@ -52,6 +53,8 @@ function safeName(name: string) {
 	return (
 		name.trim() === name &&
 		name !== "" &&
+		!/^(?:agents\.md|manifest\.json|__MACOSX)$/i.test(name) &&
+		!name.startsWith("._") &&
 		!/[<>:"/\\|?*\p{Cc}\p{Cs}]/u.test(name) &&
 		!name.endsWith(".") &&
 		new TextEncoder().encode(name).length <= 255
@@ -85,6 +88,34 @@ function imagePath(href: string, directory: string) {
 		throw invalid;
 	}
 	return path;
+}
+
+const visible = /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}]/u;
+
+function hasBodyText(item: Token): boolean {
+	// No custom lexer extensions. Skip headings and image alt text, including their children.
+	const token = item as MarkedToken;
+	switch (token.type) {
+		case "heading":
+		case "image":
+			return false;
+		case "table":
+			return [token.header, ...token.rows].some((row) =>
+				row.some((cell) => cell.tokens.some(hasBodyText)),
+			);
+		case "list":
+			return token.items.some(hasBodyText);
+		case "code":
+		case "codespan":
+		case "escape":
+			return visible.test(token.text);
+		case "text":
+			return token.tokens
+				? token.tokens.some(hasBodyText)
+				: visible.test(decodeHTMLStrict(token.raw));
+		default:
+			return "tokens" in token && token.tokens.some(hasBodyText);
+	}
 }
 
 function parseMarkdown(bytes: ArrayBuffer, directory: string) {
@@ -132,10 +163,10 @@ function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		.parseInline(heading.tokens, parser.textRenderer)
 		.replaceAll("\n", " ")
 		.trim();
-	if (!/[^\s\p{Cf}]/u.test(title) || /\p{Cc}/u.test(title)) {
+	if (!visible.test(title) || /\p{Cc}/u.test(title)) {
 		throw badTitle;
 	}
-	if (!tokens.some((token) => !["heading", "space", "hr", "html", "def"].includes(token.type))) {
+	if (!tokens.some(hasBodyText)) {
 		throw new UploadError("INVALID_MARKDOWN", "请在标题之外提供论文正文。");
 	}
 	return { title, paths };
@@ -145,16 +176,7 @@ async function readImage(file: File) {
 	const png = /\.png$/i.test(file.name);
 	const contentType = png ? "image/png" : "image/jpeg";
 	const bytes = await file.arrayBuffer();
-	const data = new Uint8Array(bytes);
-	const valid = png
-		? [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82].every(
-				(byte, index) => data[index] === byte,
-			)
-		: data[0] === 255 &&
-			data[1] === 216 &&
-			data[2] === 255 &&
-			data.at(-2) === 255 &&
-			data.at(-1) === 217;
+	const valid = png ? isPng(bytes) : isJpeg(bytes);
 	if (!accepts(file, contentType) || !valid) {
 		throw new UploadError("INVALID_IMAGE", "图片内容必须与 PNG 或 JPEG 文件类型一致。");
 	}
@@ -178,7 +200,6 @@ export async function readUpload(request: Request) {
 		!safeName(directory) ||
 		!safeName(file.name) ||
 		!/\.md$/i.test(file.name) ||
-		/^agents$/i.test(directory) ||
 		!accepts(file, "text/markdown", "text/x-markdown", "text/plain")
 	) {
 		throw new UploadError("INVALID_MARKDOWN", "请上传文件名有效的 .md 文件。");
