@@ -52,7 +52,8 @@ async function extract(archive: File) {
 			parts.push(chunk.slice());
 			if (!final) return;
 			sizes.delete(path);
-			if (!path.endsWith('/')) files.set(path, new File(parts, path.slice(path.lastIndexOf('/') + 1)));
+			if (!path.endsWith('/'))
+				files.set(path, new File(parts, path.slice(path.lastIndexOf('/') + 1)));
 		};
 		entry.start();
 	});
@@ -67,7 +68,10 @@ async function extract(archive: File) {
 }
 
 export async function paperFiles(input: File[]) {
-	checkSize(input.length, input.reduce((size, file) => size + file.size, 0));
+	checkSize(
+		input.length,
+		input.reduce((size, file) => size + file.size, 0)
+	);
 	let files = new Map<string, File>();
 	if (input.length === 1 && /\.zip$/i.test(input[0].name)) {
 		try {
