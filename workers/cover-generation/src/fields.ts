@@ -67,7 +67,8 @@ export function paperTitleLines(title: string) {
 		const after = title.slice(index);
 		const breaksWord = /[a-zA-Z0-9]$/.test(before) && /^[a-zA-Z0-9]/.test(after);
 		const breaksPunctuation =
-			/[\p{Ps}\p{Pi}]\s*$/u.test(before) || /^\s*[\p{Pe}\p{Pf}，。！？、：；…,.!?:;%％]/u.test(after);
+			/[\p{Ps}\p{Pi}]\s*$/u.test(before) ||
+			/^\s*[\p{Pe}\p{Pf}，。！？、：；…,.!?:;%％]/u.test(after);
 		// Prefer a clean break over perfect balance whenever both lines fit.
 		const score = Math.abs(left - right) + (breaksWord || breaksPunctuation ? lineWidth : 0);
 		if (score <= bestScore) {
