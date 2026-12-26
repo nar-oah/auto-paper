@@ -4,7 +4,10 @@ import { paperTitle } from "./fields";
 
 const contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 // XML 1.0 Char production, including supplementary Unicode characters.
-const xmlText = z.string().trim().regex(/^[\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]+$/u);
+const xmlText = z
+	.string()
+	.trim()
+	.regex(/^[\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]+$/u);
 const coverRequest = z.object({
 	paperId: z.string().regex(/^(?!\.{1,2}$)[^\s/\\\p{Cc}\p{Cs}]+$/u),
 	courseName: xmlText,
