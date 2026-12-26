@@ -73,7 +73,8 @@ async function scan(
 	}
 	while (cursor.node < cursor.nodes.length) {
 		const node = cursor.nodes[cursor.node];
-		const assessment = node.kind === 'exam' || node.kind === 'work';
+		const kind = node.kind ?? 'material'; // Older cursors only contain attachment nodes.
+		const assessment = kind !== 'material';
 		const cost = assessment ? ASSESSMENT_COST : DOCUMENT_COST;
 		if (remaining <= cost) return false;
 		remaining--;
@@ -81,7 +82,7 @@ async function scan(
 		let pageCount = 1;
 		if (assessment) {
 			try {
-				list = await platform.assessments(node.kind, node.id, courseId);
+				list = await platform.assessments(kind, node.id, courseId);
 			} catch (error) {
 				const failure = syncError(error);
 				if (failure.code === 'SESSION_EXPIRED' || failure.code === 'COURSE_ENDED' || (failure.retryable && !lastAttempt)) throw failure;

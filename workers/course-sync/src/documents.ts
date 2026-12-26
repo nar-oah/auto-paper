@@ -83,7 +83,7 @@ async function download(uploadPath: string, extension: Extension) {
 	}
 }
 
-export async function documentHash(bytes: Uint8Array<ArrayBuffer>) {
+export async function documentHash(bytes: Uint8Array) {
 	const digest = await crypto.subtle.digest('SHA-256', bytes);
 	const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 	return { digest, sha256 };
