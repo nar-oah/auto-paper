@@ -81,7 +81,7 @@ async function consume(env: Env, message: Message, deadLetter: boolean) {
 	const active = "WHERE task_id = ? AND status = 'running' AND attempts = ?";
 	let result;
 	try {
-		const text = await readText(env.FILES, job.fileKey, job.sha256);
+		const text = await readText(env.FILES, job);
 		result = await analyze(env, text);
 	} catch (error) {
 		const failure = error instanceof AnalysisError ? error : new AnalysisError("R2_READ", true);
