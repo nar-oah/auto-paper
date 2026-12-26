@@ -44,11 +44,9 @@ export async function paperRequest(
 		if (value) headers.set(name, value);
 	}
 	try {
-		const response = await env.PAPER_MANAGEMENT.fetch(base + path, {
-			method,
-			headers,
-			body: request.body
-		});
+		// The local binding uses Node fetch, which requires duplex for streamed request bodies.
+		const init = { method, headers, body: request.body, duplex: 'half' as const };
+		const response = await env.PAPER_MANAGEMENT.fetch(base + path, init);
 		const resultHeaders = new Headers({
 			'Cache-Control': 'private, no-store',
 			'X-Content-Type-Options': 'nosniff'

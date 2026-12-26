@@ -204,7 +204,7 @@ it('limits paper proxies to valid course IDs, same-origin writes and necessary h
 	expect(init?.method).toBe('POST');
 	expect(new Headers(init?.headers).get('X-Confirm-Paper')).toBe('old');
 	expect(new Headers(init?.headers).has('Cookie')).toBe(false);
-	expect(await new Response(init?.body).text()).toBe('source');
+	expect(await new Request(url, init).text()).toBe('source');
 });
 
 it('passes ZIP bodies and skipped course IDs through without exposing unrelated response headers', async () => {
