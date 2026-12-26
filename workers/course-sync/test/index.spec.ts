@@ -5,7 +5,7 @@ import {
 	getQueueResult,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 import { processCourse } from "../src/course";
 import worker from "../src/index";
 import { finishTask, loadTask } from "../src/repository";
@@ -81,15 +81,15 @@ function simulation() {
 				headers: { "Content-Type": "image/png", "Set-Cookie": "sid=mock-session; Path=/" },
 			});
 		}
-		const form = init?.body;
 		if (url.pathname === "/user/login.json") {
 			return school.login();
 		}
 		if (/^\/api\/(exam|work)[./]/.test(url.pathname)) {
 			return school.detail(url);
 		}
+		const form = init?.body;
+		assert.instanceOf(form, FormData);
 		if (
-			!(form instanceof FormData) ||
 			new Headers(init?.headers).get("Cookie") !== "sid=mock-session" ||
 			form.get("token") !== "mock-token"
 		) {
