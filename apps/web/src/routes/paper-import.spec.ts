@@ -13,6 +13,11 @@ function file(path: string, content: BlobPart = source) {
 	return value;
 }
 
+function errorContaining(text: string) {
+	const error: unknown = expect.stringContaining(text);
+	return { error };
+}
+
 function manifest(...ids: number[]) {
 	return JSON.stringify({ courses: ids.map((courseId) => ({ courseId, fileName: '文学.md' })) });
 }
@@ -43,10 +48,7 @@ it('prefers manifest IDs over current names, groups direct children and skips re
 		],
 		courses
 	);
-	expect(result).toMatchObject([
-		{ courseId: 1, fileName: '文学.md' },
-		{ error: expect.stringContaining('manifest') }
-	]);
+	expect(result).toMatchObject([{ courseId: 1, fileName: '文学.md' }, errorContaining('manifest')]);
 	const paper = result[0];
 	if ('error' in paper) throw new Error(paper.error);
 	const body = paper.body;
@@ -82,13 +84,13 @@ it('matches exact names only, isolates ambiguity and refuses duplicates', async 
 		[...courses, { ...course, id: 3 }]
 	);
 	expect(results).toMatchObject([
-		{ error: expect.stringContaining('重名') },
-		{ error: expect.stringContaining('未找到') },
+		errorContaining('重名'),
+		errorContaining('未找到'),
 		{ courseId: 2 }
 	]);
 	expect(await preparePapers([file('文学.md'), file('文学.MD')], courses)).toMatchObject([
-		{ error: expect.any(String) },
-		{ error: expect.any(String) }
+		errorContaining('同名'),
+		errorContaining('同名')
 	]);
 });
 
@@ -98,13 +100,13 @@ it('blocks submitted courses and replacements in batches, allowing explicit sing
 		{ ...other, paper: { version: 'old' } }
 	];
 	expect(await preparePapers([file('管理学原理.md'), file('文学.md')], locked)).toMatchObject([
-		{ error: expect.stringContaining('已提交') },
-		{ error: expect.stringContaining('已上传') }
+		errorContaining('已提交'),
+		errorContaining('已上传')
 	]);
 	expect(await preparePapers([file('任意名称.md')], locked, 2)).toMatchObject([{ courseId: 2 }]);
 	expect(
 		await preparePapers([file('文学.md'), file('manifest.json', manifest(1))], locked, 2)
-	).toMatchObject([{ error: expect.stringContaining('manifest') }]);
+	).toMatchObject([errorContaining('manifest')]);
 	await expect(preparePapers([file('文学.md'), file('管理学原理.md')], locked, 2)).rejects.toThrow(
 		'一篇'
 	);
@@ -127,7 +129,7 @@ it.each(['文学/x.gif', '文学/sub/x.png'])(
 	async (path) => {
 		expect(
 			await preparePapers([file('文学.md'), file(path), file('管理学原理.md')], courses)
-		).toMatchObject([{ error: expect.stringContaining('PNG') }, { courseId: 1 }]);
+		).toMatchObject([errorContaining('PNG'), { courseId: 1 }]);
 	}
 );
 
@@ -140,7 +142,7 @@ it.each(['../文学.md', '/文学.md', '文学/../x.png', 'C:/文学.md', '文�
 );
 
 it('checks total file count, per-paper limits and invalid ZIP files', async () => {
-	const many = Array.from({ length: 501 }, (_, i) => [i + '.md', '']);
+	const many = Array.from({ length: 501 }, (_, i) => [i + '.md', ''] as const);
 	await expect(preparePapers([archive(Object.fromEntries(many))], courses)).rejects.toThrow('500');
 	await expect(preparePapers([file('invalid.zip')], courses)).rejects.toThrow('ZIP');
 	const images = Array.from({ length: 21 }, (_, i) => file('文学/' + i + '.png'));
@@ -149,10 +151,7 @@ it('checks total file count, per-paper limits and invalid ZIP files', async () =
 			[file('文学.md'), ...images, file('管理学原理.md', new Uint8Array(1024 * 1024 + 1))],
 			courses
 		)
-	).toMatchObject([
-		{ error: expect.stringContaining('20') },
-		{ error: expect.stringContaining('1 MiB') }
-	]);
+	).toMatchObject([errorContaining('20'), errorContaining('1 MiB')]);
 });
 
 it('bounds the actual inflated output even when the ZIP directory lies about the size', async () => {
