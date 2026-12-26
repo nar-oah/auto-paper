@@ -30,7 +30,9 @@ pnpm db:migrate:local
 
 ## 本地联调
 
-完成本地迁移后，在三个终端按顺序启动服务。根脚本统一使用项目级 `.cloudflare/registry/` 发现本地队列消费者和 Service Binding。
+完成本地迁移后，在三个终端按以下顺序启动，等前一个服务打印本地地址后再启动下一个。两个 Worker 同时初始化共享存储时可能遇到 `SQLITE_BUSY_RECOVERY`。若遇到这种情况，等先启动的服务就绪后重试失败的命令即可，无需删除状态文件。
+
+根脚本统一使用项目级 `.cloudflare/registry/` 发现本地队列消费者和 Service Binding。
 
 ```sh
 pnpm dev:analysis
