@@ -158,12 +158,12 @@ it("discards a partly written replacement after R2 failure and keeps the current
 });
 
 it("checks submission again before publishing and retries failed cleanup", async () => {
-	const put = async (key: string, bytes: ArrayBuffer) => {
+	const put = vi.fn(async (key: string, bytes: ArrayBuffer) => {
 		await env.DB.prepare(
 			"UPDATE courses SET submitted = 1, submitted_at = CURRENT_TIMESTAMP",
 		).run();
 		return env.FILES.put(key, bytes);
-	};
+	});
 	const cleanup = vi
 		.fn()
 		.mockRejectedValueOnce(new Error("R2 delete failed"))
