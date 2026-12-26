@@ -1,6 +1,7 @@
 import { createExecutionContext, createMessageBatch, getQueueResult } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { processCourse } from '../src/course';
 import worker from '../src/index';
 import { finishTask, loadTask } from '../src/repository';
 
@@ -162,6 +163,27 @@ describe('course sync worker', () => {
 			{ kind: 'work', status: 'downloaded' }, { kind: 'exam', status: 'failed', content: null },
 		] });
 		expect(s.sendAnalysis).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not replay a start after losing the delivery before its final cursor write', async () => {
+		const s = simulation();
+		s.school.chapters = () => result([{ nodeList: [exam] }]);
+		let starts = 0;
+		s.school.detail = (url) => {
+			if (url.pathname !== '/api/exam/start.json') return landing();
+			starts++;
+			throw new Error('response lost');
+		};
+		await s.start();
+		await s.deliver();
+		const job = s.pending[0];
+		const task = await loadTask(env.DB, job.taskId, job.revision);
+		await processCourse(s.bindings, task!, false); // Simulate losing the final D1 batch.
+		const saved = await loadTask(env.DB, job.taskId, job.revision);
+		expect(JSON.parse(saved!.cursor!)).toMatchObject({ node: 0, offset: 0, startedId: 1009364 });
+		await s.drain();
+		expect(starts).toBe(1);
+		expect(s.sendAnalysis).not.toHaveBeenCalled();
 	});
 
 	it('starts asynchronously, prevents overlapping runs, seals the session and ignores duplicate messages', async () => {
