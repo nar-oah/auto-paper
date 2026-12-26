@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from "fflate";
+import { archive } from "./archive";
 import { z } from "zod";
 import { currentCatalog } from "./catalog";
 import { failure, success } from "./http";
@@ -47,7 +47,7 @@ async function remove(bucket: R2Bucket, keys: Array<string>) {
 async function write(bucket: R2Bucket, key: string, bytes: ArrayBuffer, contentType: string) {
 	const digest = await crypto.subtle.digest("SHA-256", bytes);
 	const stored = await bucket.put(key, bytes, { sha256: digest, httpMetadata: { contentType } });
-	if (!stored) throw new Error("R2_WRITE");
+	if (!stored) {throw new Error("R2_WRITE");}
 	const sha256 = Array.from(new Uint8Array(digest), (byte) =>
 		byte.toString(16).padStart(2, "0"),
 	).join("");
@@ -60,18 +60,18 @@ function conflict() {
 
 export async function uploadPaper(request: Request, env: Env, courseId: number) {
 	const course = await findCourse(env.DB, courseId);
-	if (!course) return failure(404, "COURSE_NOT_FOUND", "当前课程不存在。");
+	if (!course) {return failure(404, "COURSE_NOT_FOUND", "当前课程不存在。");}
 	const confirmation = request.headers.get("X-Confirm-Paper");
 	if (confirmation === null && (course.submitted || course.version)) {
 		return failure(409, "CONFIRM_REQUIRED", "课程已提交或已有论文，请单独确认后重新上传。");
 	}
-	if (confirmation !== null && confirmation !== (course.version ?? "none")) return conflict();
+	if (confirmation !== null && confirmation !== (course.version ?? "none")) {return conflict();}
 
 	const upload = await readUpload(request).catch((error: unknown) => {
-		if (error instanceof UploadError) return failure(error.status, error.code, error.message);
+		if (error instanceof UploadError) {return failure(error.status, error.code, error.message);}
 		throw error;
 	});
-	if (upload instanceof Response) return upload;
+	if (!("markdown" in upload)) {return upload;}
 	const { fileName, title, assets, markdown } = upload;
 	const version = crypto.randomUUID();
 	const prefix = `papers/${courseId}/${version}/`;
@@ -130,22 +130,22 @@ export async function uploadPaper(request: Request, env: Env, courseId: number) 
 		return conflict();
 	}
 	if (course.version !== null)
-		await remove(
+		{await remove(
 			env.FILES,
 			files(course).map(([, key]) => key),
-		);
+		);}
 	return success({ courseId, title, fileName, version, uploadedAt: saved.uploadedAt });
 }
 
 export async function deletePaper(request: Request, env: Env, courseId: number) {
 	const course = await findCourse(env.DB, courseId);
-	if (!course?.version) return failure(404, "PAPER_NOT_FOUND", "当前课程没有可删除的论文。");
-	if (request.headers.get("X-Confirm-Paper") !== course.version) return conflict();
+	if (!course?.version) {return failure(404, "PAPER_NOT_FOUND", "当前课程没有可删除的论文。");}
+	if (request.headers.get("X-Confirm-Paper") !== course.version) {return conflict();}
 	const deleted = await env.DB.prepare(`DELETE FROM papers WHERE course_id = ? AND version = ?
 		AND EXISTS (SELECT 1 FROM courses WHERE id = papers.course_id AND last_run_id = ${currentCatalog})`)
 		.bind(courseId, course.version)
 		.run();
-	if (!deleted.meta.changes) return conflict();
+	if (!deleted.meta.changes) {return conflict();}
 	await remove(
 		env.FILES,
 		files(course).map(([, key]) => key),
@@ -155,23 +155,12 @@ export async function deletePaper(request: Request, env: Env, courseId: number) 
 
 export async function downloadPaper(env: Env, courseId: number) {
 	const course = await findCourse(env.DB, courseId);
-	if (!course?.version) return failure(404, "PAPER_NOT_FOUND", "当前课程没有可下载的论文。");
-	const archive: Record<string, Uint8Array> = {
-		"manifest.json": strToU8(
-			JSON.stringify({ courses: [{ courseId, fileName: course.fileName }] }),
-		),
-	};
+	if (!course?.version) {return failure(404, "PAPER_NOT_FOUND", "当前课程没有可下载的论文。");}
+	const entries: Record<string, Uint8Array> = {};
 	for (const [path, key] of files(course)) {
 		const object = await env.FILES.get(key);
-		if (!object) return failure(404, "FILE_NOT_FOUND", "论文源文件缺失，请刷新后重试。");
-		archive[path] = new Uint8Array(await object.arrayBuffer());
+		if (!object) {return failure(404, "FILE_NOT_FOUND", "论文源文件缺失，请刷新后重试。");}
+		entries[path] = new Uint8Array(await object.arrayBuffer());
 	}
-	return new Response(zipSync(archive, { level: 0 }), {
-		headers: {
-			"Content-Type": "application/zip",
-			"Content-Disposition": `attachment; filename="paper-${courseId}.zip"`,
-			"Cache-Control": "private, no-store",
-			"X-Content-Type-Options": "nosniff",
-		},
-	});
+	return archive(entries, [{ courseId, fileName: course.fileName }], `paper-${courseId}.zip`);
 }

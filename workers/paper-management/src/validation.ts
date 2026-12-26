@@ -21,7 +21,7 @@ async function readForm(request: Request) {
 		throw new UploadError("INVALID_FORM", "请选择 Markdown 文件及其配图。");
 	}
 	const tooLarge = new UploadError("FILE_TOO_LARGE", "上传请求不能超过 17 MiB。", 413);
-	if (Number(request.headers.get("Content-Length")) > maxRequest) throw tooLarge;
+	if (Number(request.headers.get("Content-Length")) > maxRequest) {throw tooLarge;}
 
 	// Service bindings can forward an unbounded stream without a Content-Length.
 	let size = 0;
@@ -29,7 +29,7 @@ async function readForm(request: Request) {
 		new TransformStream<Uint8Array, Uint8Array>({
 			transform(chunk, controller) {
 				size += chunk.byteLength;
-				if (size > maxRequest) throw tooLarge;
+				if (size > maxRequest) {throw tooLarge;}
 				controller.enqueue(chunk);
 			},
 		}),
@@ -37,7 +37,7 @@ async function readForm(request: Request) {
 	try {
 		return await new Response(body, { headers: { "Content-Type": type } }).formData();
 	} catch {
-		if (size > maxRequest) throw tooLarge;
+		if (size > maxRequest) {throw tooLarge;}
 		throw new UploadError("INVALID_FORM", "无法读取上传文件，请重新选择。");
 	}
 }
@@ -95,15 +95,16 @@ function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		(token): token is Tokens.Heading => token.type === "heading" && token.depth === 1,
 	);
 	const badTitle = new UploadError("INVALID_TITLE", "请用唯一的一级标题填写最终论文标题。");
-	if (!heading) throw badTitle;
+	if (!heading) {throw badTitle;}
 	const paths = new Set<string>();
-	marked.walkTokens(tokens, (token) => {
-		if (token.type === "heading" && token.depth === 1 && token !== heading) throw badTitle;
-		if (token.type === "image") paths.add(imagePath(token.href, directory));
+	void marked.walkTokens(tokens, (token) => {
+		if (token.type === "heading" && token.depth === 1 && token !== heading) {throw badTitle;}
+		if (token.type === "image" && typeof token.href === "string")
+			{paths.add(imagePath(token.href, directory));}
 		if (token.type === "html" && /<\s*(img|picture|source|svg|image|h1|base)\b/i.test(token.raw)) {
 			throw new UploadError("INVALID_HTML", "请使用 Markdown 标题和图片语法。");
 		}
-		if (token.type === "text" && /!\[[^\]\n]*\][(\[]/.test(token.raw)) {
+		if (token.type === "text" && !token.tokens?.length && /!\[[^\]\n]*\][([]/.test(token.raw)) {
 			throw new UploadError("INVALID_IMAGE_PATH", "请检查图片的引用语法和路径。");
 		}
 	});
@@ -114,7 +115,7 @@ function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		.parseInline(heading.tokens, parser.textRenderer)
 		.replaceAll("\n", " ")
 		.trim();
-	if (!title || !/[^\s\p{Cf}]/u.test(title) || /\p{Cc}/u.test(title)) throw badTitle;
+	if (!title || !/[^\s\p{Cf}]/u.test(title) || /\p{Cc}/u.test(title)) {throw badTitle;}
 	if (!tokens.some((token) => !["heading", "space", "hr", "html", "def"].includes(token.type))) {
 		throw new UploadError("INVALID_MARKDOWN", "请在标题之外提供论文正文。");
 	}
@@ -148,7 +149,7 @@ export async function readUpload(request: Request) {
 	const file = files[0];
 	if (
 		files.length !== 1 ||
-		!(file instanceof File) ||
+		typeof file === "string" ||
 		Array.from(form.keys()).some((key) => key !== "markdown" && key !== "images")
 	) {
 		throw new UploadError("INVALID_FORM", "每门课程只能上传一份 Markdown 和对应的图片。");
@@ -171,7 +172,7 @@ export async function readUpload(request: Request) {
 	const assets = [];
 	let size = file.size;
 	for (const image of images) {
-		if (!(image instanceof File) || !safeName(image.name) || !/\.(png|jpe?g)$/i.test(image.name)) {
+		if (typeof image === "string" || !safeName(image.name) || !/\.(png|jpe?g)$/i.test(image.name)) {
 			throw new UploadError("INVALID_IMAGE", "图片仅支持 PNG 和 JPEG。");
 		}
 		size += image.size;
@@ -189,6 +190,6 @@ export async function readUpload(request: Request) {
 		assets.push({ path, ...(await readImage(image)) });
 	}
 	if (paths.size)
-		throw new UploadError("MISSING_IMAGE", "缺少论文引用的图片：" + Array.from(paths).join("、"));
+		{throw new UploadError("MISSING_IMAGE", "缺少论文引用的图片：" + Array.from(paths).join("、"));}
 	return { title, fileName: file.name, markdown, assets };
 }
