@@ -31,12 +31,12 @@ describe("internal API", () => {
 	it("returns a safe error when a binding fails", async () => {
 		const broken = {
 			...env,
-			DB: {
+			DB: Object.assign({}, env.DB, {
 				prepare() {
 					throw new Error("private details");
 				},
-			},
-		} as unknown as Env;
+			}),
+		};
 		const response = await handleRequest(new Request("https://course-sync/courses"), broken);
 		expect(response.status).toBe(500);
 		expect(await response.json()).toEqual({ ok: false, error: { code: "INTERNAL_ERROR" } });

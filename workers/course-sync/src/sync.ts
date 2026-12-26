@@ -90,7 +90,8 @@ async function discover(env: Env, task: Task) {
 		await env.SYNC_QUEUE.sendBatch(chunk.map(({ id }) => ({ body: { taskId: id, revision: 0 } })));
 	}
 	if (results.length > chunk.length) {
-		return continueTask(env, task, String(chunk[chunk.length - 1].course_id));
+		// oxlint-disable-next-line typescript/no-non-null-assertion -- A further page implies a full chunk.
+		return continueTask(env, task, String(chunk.at(-1)!.course_id));
 	}
 	await finishTask(env.DB, task, null);
 }

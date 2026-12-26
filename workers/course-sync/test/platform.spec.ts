@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { env as bindings } from "cloudflare:workers";
+import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 import { Platform } from "../src/platform";
 
 const base = "https://canvards.taiskeji.com";
@@ -12,16 +13,24 @@ const captcha = (id = "fake") =>
 	});
 
 function mockSchool() {
-	const run = vi.fn<() => Promise<unknown>>(async () => completion("0aZ9\n"));
+	type ModelOutput = { choices?: Array<object>; response?: string };
+	const run = vi.fn<() => Promise<ModelOutput>>(async () => completion("0aZ9\n"));
 	const env = {
-		AI: { run },
+		...bindings,
+		AI: Object.assign({}, bindings.AI, { run }),
 		CAPTCHA_MODEL: model,
 		STUDENT_ID: "student",
 		STUDENT_PASSWORD: "fixture",
-	} as unknown as Env;
+	} satisfies Env;
 	const http = vi.fn<typeof globalThis.fetch>();
 	vi.stubGlobal("fetch", http);
 	return { platform: new Platform(env), env, run, http };
+}
+
+function formBody(init?: RequestInit) {
+	const body = init?.body;
+	assert.instanceOf(body, FormData);
+	return body;
 }
 
 function checkForm(
@@ -32,8 +41,7 @@ function checkForm(
 	expect(url).toBe(base + path);
 	expect(init).toMatchObject({ method: "POST", redirect: "manual" });
 	expect(new Headers(init?.headers).has("Content-Type")).toBe(false);
-	expect(init?.body).toBeInstanceOf(FormData);
-	expect(Object.fromEntries(init?.body as FormData)).toEqual(fields);
+	expect(Object.fromEntries(formBody(init))).toEqual(fields);
 }
 
 const loginResult = () => {
@@ -167,8 +175,8 @@ describe("school API", () => {
 		expect(new Headers(http.mock.calls[2][1]?.headers).get("Cookie")).toBe("sid=2");
 		expect(new Headers(http.mock.calls[3][1]?.headers).get("Cookie")).toBe("sid=rotated");
 		expect(new Headers(http.mock.calls[4][1]?.headers).get("Cookie")).toBe("sid=3");
-		expect((http.mock.calls[2][1]?.body as FormData).get("code")).toBe("1234");
-		expect((http.mock.calls[4][1]?.body as FormData).get("code")).toBe("0aZ9");
+		expect(formBody(http.mock.calls[2][1]).get("code")).toBe("1234");
+		expect(formBody(http.mock.calls[4][1]).get("code")).toBe("0aZ9");
 	});
 
 	it.each([
@@ -237,8 +245,9 @@ describe("school API", () => {
 	});
 
 	it("detects a missing binding before fetching a challenge", async () => {
-		const { env, http } = mockSchool();
-		await expect(new Platform({ ...env, AI: {} as Ai }).login()).rejects.toMatchObject({
+		const { platform, env, http } = mockSchool();
+		Reflect.deleteProperty(env.AI, "run");
+		await expect(platform.login()).rejects.toMatchObject({
 			code: "CAPTCHA_BINDING",
 		});
 		expect(http).not.toHaveBeenCalled();

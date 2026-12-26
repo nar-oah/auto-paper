@@ -1,4 +1,9 @@
-import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
+import {
+	createExecutionContext,
+	createMessageBatch,
+	createScheduledController,
+	getQueueResult,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { processCourse } from "../src/course";
@@ -52,10 +57,10 @@ function simulation() {
 		STUDENT_ID: "test-user",
 		STUDENT_PASSWORD: "test-password",
 		SESSION_KEY: crypto.randomUUID(),
-		SYNC_QUEUE: { send, sendBatch },
-		ANALYSIS_QUEUE: { sendBatch: sendAnalysis },
-		AI: { run },
-	} as unknown as Env;
+		SYNC_QUEUE: Object.assign({}, env.SYNC_QUEUE, { send, sendBatch }),
+		ANALYSIS_QUEUE: Object.assign({}, env.ANALYSIS_QUEUE, { sendBatch: sendAnalysis }),
+		AI: Object.assign({}, env.AI, { run }),
+	};
 
 	const school = {
 		courses: () => result(links(1)),
@@ -76,7 +81,7 @@ function simulation() {
 				headers: { "Content-Type": "image/png", "Set-Cookie": "sid=mock-session; Path=/" },
 			});
 		}
-		const form = init?.body as FormData;
+		const form = init?.body;
 		if (url.pathname === "/user/login.json") {
 			return school.login();
 		}
@@ -84,6 +89,7 @@ function simulation() {
 			return school.detail(url);
 		}
 		if (
+			!(form instanceof FormData) ||
 			new Headers(init?.headers).get("Cookie") !== "sid=mock-session" ||
 			form.get("token") !== "mock-token"
 		) {
@@ -634,7 +640,7 @@ describe("course sync worker", () => {
 	it("allows one concurrent starter and releases a timed-out lock on the next start", async () => {
 		const s = simulation();
 		const responses = await Promise.all([s.request("/sync", "POST"), s.request("/sync", "POST")]);
-		expect(responses.map(({ status }) => status).sort()).toEqual([202, 409]);
+		expect(responses.map(({ status }) => status).sort((a, b) => a - b)).toEqual([202, 409]);
 		await env.DB.prepare("UPDATE sync_runs SET touched_at = datetime('now', '-3 hours')").run();
 		await s.start();
 		await s.drain();
@@ -657,7 +663,7 @@ describe("course sync worker", () => {
 	it("handles scheduled discovery, empty catalogs and more than one queue batch", async () => {
 		const s = simulation();
 		s.school.courses = () => result([]);
-		await worker.scheduled({} as ScheduledController, s.bindings);
+		await worker.scheduled(createScheduledController(), s.bindings);
 		await s.drain();
 		expect(await s.latest()).toMatchObject({ data: { status: "succeeded", totalCourses: 0 } });
 		s.school.courses = () => result(links(102));

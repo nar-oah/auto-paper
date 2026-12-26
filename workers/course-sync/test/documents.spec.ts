@@ -71,7 +71,7 @@ describe("private document downloads", () => {
 
 	it("follows a safe relative redirect without forwarding credentials", async () => {
 		const get = vi
-			.fn()
+			.fn<typeof fetch>()
 			.mockResolvedValueOnce(new Response(null, { status: 302, headers: { Location: "new.doc" } }))
 			.mockResolvedValueOnce(new Response("data"));
 		vi.stubGlobal("fetch", get);
@@ -81,9 +81,9 @@ describe("private document downloads", () => {
 			origin + "/upfiles/new.doc",
 		]);
 		for (const [, init] of get.mock.calls) {
-			expect(init.redirect).toBe("manual");
-			expect(init.headers).toBeUndefined();
-			expect(init.body).toBeUndefined();
+			expect(init?.redirect).toBe("manual");
+			expect(init?.headers).toBeUndefined();
+			expect(init?.body).toBeUndefined();
 		}
 	});
 
