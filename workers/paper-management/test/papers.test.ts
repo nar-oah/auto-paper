@@ -302,6 +302,9 @@ it("rejects metadata names that collide with the manifest or disappear during im
 	expect((await exports.default.fetch(request(hidden))).status).toBe(400);
 });
 
+const image = (file: File) =>
+	request(form("# 题\n\n正文 ![图](./管理学原理/" + file.name + ")", [file]));
+
 it("rejects truncated images, zero dimensions and empty image data, and accepts a complete JPEG", async () => {
 	// A 1 × 1 monochrome JPEG with a single scan.
 	const jpeg = Uint8Array.from(
@@ -310,8 +313,6 @@ it("rejects truncated images, zero dimensions and empty image data, and accepts 
 		),
 		(char) => char.charCodeAt(0),
 	);
-	const image = (file: File) =>
-		request(form("# 题\n\n正文 ![图](./管理学原理/" + file.name + ")", [file]));
 	for (const file of [
 		new File([png.slice(0, 16)], "图.png"),
 		new File([png.slice(0, -1)], "图.png"),
