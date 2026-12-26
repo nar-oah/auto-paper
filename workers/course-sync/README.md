@@ -30,7 +30,7 @@ pnpm build:sync
 | `STUDENT_ID`、`STUDENT_PASSWORD` | 学校账号与密码，使用 Secrets                                                                                                                                        |
 | `SESSION_KEY`                    | 高熵随机 Secret，UTF-8 编码至少 32 字节，所有消费者使用同一个值                                                                                                     |
 
-**真实全量同步（含 `verify:sync`）可能开始尚未作答的考试或作业，触发学校的计时。** 测试请优先使用上面的 Vitest 模拟环境。真实联调会访问学校、消耗 Workers AI 额度，并将同步结果写入本地 D1 和 R2。
+**真实全量同步（含首页“同步课程”和 `verify:sync`）可能开始尚未作答的考试或作业，触发学校的计时。** 测试请优先使用上面的 Vitest 模拟环境。真实联调会访问学校、消耗 Workers AI 额度，并将同步结果写入本地 D1 和 R2。
 
 1. 已有 `workers/course-sync/.dev.vars` 时保留原文件。首次配置可运行 `cp -n workers/course-sync/.dev.vars.example workers/course-sync/.dev.vars`，再填写三个 Secret。新建本地密钥可用 `openssl rand -base64 32`，请勿在同步中途轮换密钥。
 2. 运行 `pnpm db:migrate:local`。如需分析同步得到的文件，先阅读[分析 Worker 的本地验证说明](../requirement-analysis/README.md#本地验证)，启动分析消费者。使用同一工作树的根脚本，让两个进程共享 D1、R2 和开发注册目录。
@@ -88,7 +88,7 @@ JSON 成功响应包含 `ok: true` 和 `data`，失败格式为 `{"ok":false,"er
 
 批次状态为 `running`、`succeeded`、`partial` 或 `failed`。课程任务状态为 `queued`、`running`、`succeeded` 或 `failed`。课程列表发布后，候选数随本批次进度增加，包含 `downloaded` 和 `failed` 两类记录。课程列表获取失败时仍可查看上一次成功取得的列表。未出现在新列表中的旧课与旧附件不再通过当前接口提供。
 
-SvelteKit 服务端可直接使用现有绑定。Service Binding URL 的主机名仅用于构造请求，浏览器不应直连此 Worker。将来向浏览器开放入口时，调用方需要先做用户鉴权。
+首页的“同步课程”通过 SvelteKit Server Action 调用现有绑定。Service Binding URL 的主机名仅用于构造请求，浏览器不直连此 Worker。请在站点入口限制访问权限。
 
 ```ts
 const response = await platform.env.COURSE_SYNC.fetch("https://course-sync/sync", {
@@ -116,4 +116,4 @@ const result = await response.json();
 
 仅在准备发布时，在根目录通过 `pnpm db:list:remote` 核对待执行迁移，再用 `pnpm db:migrate:remote` 应用。复用现有 D1、R2、主队列、死信队列、AI 与 Secrets。确认消费者没有冲突，并按分析 Worker、同步 Worker、Web 的顺序发布。同步 Worker 的根脚本为 `pnpm deploy:sync`。
 
-发布前等待当前同步结束，确认共享 D1 已按顺序应用至 `0003_assessment_content.sql`，分析队列及其消费者已就绪。分析版本变更后同时更新两个 Worker。保持 `workersDev: false`、`previewUrls: false`、R2 私有且不添加公网路由。课程同步沿用每周一 UTC 00:00 的定时任务。
+发布前等待当前同步结束，确认共享 D1 已按顺序应用至 `0003_assessment_content.sql`，分析队列及其消费者已就绪。分析版本变更后同时更新两个 Worker。保持 `workersDev: false`、`previewUrls: false`、R2 私有且不添加公网路由。课程同步仅由 `POST /sync` 手动触发。
