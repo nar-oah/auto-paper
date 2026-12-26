@@ -1,8 +1,8 @@
 # 论文要求分析 Worker
 
-`auto-paper-requirement-analysis` 消费[课程同步 Worker](../course-sync/README.md) 保存的 Word 附件，从私有 R2 读取原件，用 `word-extractor` 提取文字，再用 Workers AI 识别论文要求。服务不转换文件，不生成排版、封面或 PDF，也没有独立 Cron。
+`auto-paper-requirement-analysis` 消费[课程同步 Worker](../course-sync/README.md) 保存的课程资料。Word 附件从私有 R2 读取并用 `word-extractor` 提取文字，考试和作业直接读取 D1 中的纯文本。两者都由 Workers AI 识别论文要求。服务不转换文件，不生成排版、封面或 PDF，也没有独立 Cron。
 
-[课程页](../../apps/web/README.md)通过 SvelteKit 服务端的 `REQUIREMENT_ANALYSIS` Service Binding 读取结果。下载仍走 `COURSE_SYNC`。两个接口可能在不同时间读到同一附件，页面同时核对课程、节点、附件 ID 和 SHA-256。只有分析成功且 `requirement` 非空的附件才计入已获取的份数。
+[课程页](../../apps/web/README.md)通过 SvelteKit 服务端的 `REQUIREMENT_ANALYSIS` Service Binding 读取结果。下载仍走 `COURSE_SYNC`。两个接口可能在不同时间读到同一份资料，页面同时核对课程、节点、来源类型、资料 ID 和 SHA-256。只有分析成功且 `requirement` 非空的资料才计入已获取的份数。
 
 ## 本地验证
 
@@ -40,7 +40,7 @@ pnpm --dir workers/requirement-analysis run dev -- --host 127.0.0.1 --port 8791
 | `ANALYSIS_QUEUE`       | `auto-paper-requirement-analysis`，同步与分析 Worker 均可生产消息                                                                                                                                                                                                                                                  |
 | 死信消费者             | `auto-paper-requirement-analysis-dlq`，由分析 Worker 消费。两个消费者均为单条、并发 1、最多重试 3 次                                                                                                                                                                                                               |
 
-发布前确认两个队列已创建且没有冲突的消费者。先通过课程同步项目应用 [0002_requirement_analysis.sql](../course-sync/migrations/0002_requirement_analysis.sql)，再依次发布分析 Worker、同步 Worker、Web。根脚本分别为 `deploy:analysis`、`deploy:sync`、`deploy:web`。保持 `workersDev: false`、`previewUrls: false`，无需公网路由。上线后通过可信的内部调用方执行一次补充分析。
+发布前确认两个队列已创建且没有冲突的消费者。先通过课程同步项目按顺序应用迁移至 [0003_assessment_content.sql](../course-sync/migrations/0003_assessment_content.sql)，再依次发布分析 Worker、同步 Worker、Web。根脚本分别为 `deploy:analysis`、`deploy:sync`、`deploy:web`。保持 `workersDev: false`、`previewUrls: false`，无需公网路由。上线后通过可信的内部调用方执行一次补充分析。
 
 ## 内部接口
 
@@ -56,21 +56,21 @@ curl -sS -X POST "$base/analyses/retry"
 curl -sS -X POST "$base/courses/1/materials/2/3/reanalyze"
 ```
 
-| 请求                                                              | 语义                                                                                                                                                                   |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /analyses`                                                   | 当前目录中已下载的附件，按课程、节点、附件 ID 排序。每项包含 `courseId`、`nodeId`、`materialId`、`sha256`、`status`、`attempts`、`error`、`updatedAt` 和 `requirement` |
-| `POST /analyses/reanalyze`                                        | 手动提交当前目录中尚未分析、分析失败或成功但 `requirement` 为 null 的文档。可传 `?courseId=1` 限定课程。跳过已提取要求及所有排队中、执行中的任务                       |
-| `POST /analyses/backfill`                                         | 补齐当前版本缺失、投递失败或超时的任务。跳过成功结果，包括已判定没有要求的文档                                                                                         |
-| `POST /analyses/retry`                                            | 批量重新投递当前版本的失败任务。额度恢复、对象修复后使用                                                                                                               |
-| `POST /courses/:courseId/materials/:nodeId/:materialId/reanalyze` | 强制重新分析当前已下载的指定附件。立即替换任务 ID 和旧结果，同内容的其他附件共享新状态                                                                                 |
+| 请求                                                              | 语义                                                                                                                                                           |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /analyses`                                                   | 当前目录中已获取的附件、考试和作业。每项包含 `courseId`、`nodeId`、`materialId`、`kind`、`sha256`、`status`、`attempts`、`error`、`updatedAt` 和 `requirement` |
+| `POST /analyses/reanalyze`                                        | 手动提交当前目录中尚未分析、分析失败或成功但 `requirement` 为 null 的文档。可传 `?courseId=1` 限定课程。跳过已提取要求及所有排队中、执行中的任务               |
+| `POST /analyses/backfill`                                         | 补齐当前版本缺失、投递失败或超时的任务。跳过成功结果，包括已判定没有要求的文档                                                                                 |
+| `POST /analyses/retry`                                            | 批量重新投递当前版本的失败任务。额度恢复、对象修复后使用                                                                                                       |
+| `POST /courses/:courseId/materials/:nodeId/:materialId/reanalyze` | 强制重新分析指定资料。`kind` 默认值为 `material`，考试和作业分别传 `?kind=exam` 和 `?kind=work`。同内容的资料共享新状态                                        |
 
 POST 无需请求体。批量接口每页最多投递 100 个不同的哈希。202 响应中 `data.queued` 是实际投递数，若 `data.nextCursor` 非空，保留原课程范围并传入 `after=<nextCursor>` 继续，直至返回 null。即使当前页因并发提交而投递 0 条，也应按游标继续。单份重分析只返回投递数。成功响应为 `{ "ok": true, "data": ... }`。失败响应为 `{ "ok": false, "error": { "code": "..." } }`，400 表示参数错误，404 表示资源不存在，405 表示方法错误，503 表示队列投递失败（`QUEUE_SEND`）或分析表缺失（`ANALYSIS_SCHEMA_MISSING`），500 表示其他内部异常。
 
 ## 数据与幂等性
 
-[分析表](../course-sync/migrations/0002_requirement_analysis.sql)以 `(sha256, version)` 为主键。每次同步在原件和附件元数据写入后尝试创建任务。相同版本和内容只保留一份分析，文件名相同但内容变化时，新哈希不会命中旧结果。模型、提示词或提取规则改变且需要全量重算时，递增 [ANALYSIS_VERSION](src/schedule.ts)，先更新消费者，再更新生产者，最后补齐新版本。仅更换模型绑定不会自动清除缓存。
+[分析表](../course-sync/migrations/0002_requirement_analysis.sql)以 `(sha256, version)` 为主键。每次同步在附件或任务正文写入后尝试创建分析任务。相同版本和内容只保留一份分析，文件名相同但内容变化时，新哈希不会命中旧结果。模型、提示词或提取规则改变且需要全量重算时，递增 [ANALYSIS_VERSION](src/schedule.ts)，先更新消费者，再更新生产者，最后补齐新版本。仅更换模型绑定不会自动清除缓存。
 
-队列正文只有 `{ "taskId": "<UUID>" }`。批量接口按不同的 SHA-256 分页。D1 在一次条件写入内复核当前目录、课程范围、任务 ID 和可重试状态，只发送写入返回的任务。即使其他实例先完成一次重试，旧页面也不能再次替换新任务。同步和补充分析可立即重试明确投递失败的任务，对尚未确认发布的任务则先等待 1 分钟，避免覆盖其他生产者刚登记的任务。已排队或执行中超过 24 小时无进展的任务可通过补充分析或后续同步恢复。消费者检查目录、哈希、版本与尝试次数，重新计算 R2 字节的 SHA-256。重分析会更换 UUID，旧消息、旧死信和迟到的推理结果无法修改新任务。D1 不存原始文档文本或模型原始响应，错误只对外提供本地错误码。
+队列正文只有 `{ "taskId": "<UUID>" }`。批量接口按不同的 SHA-256 分页。D1 在一次条件写入内复核当前目录、课程范围、任务 ID 和可重试状态，只发送写入返回的任务。即使其他实例先完成一次重试，旧页面也不能再次替换新任务。同步和补充分析可立即重试明确投递失败的任务，对尚未确认发布的任务则先等待 1 分钟，避免覆盖其他生产者刚登记的任务。已排队或执行中超过 24 小时无进展的任务可通过补充分析或后续同步恢复。消费者检查目录、哈希、版本与尝试次数，重新计算 R2 原件或 UTF-8 正文的 SHA-256。重分析会更换 UUID，旧消息、旧死信和迟到的推理结果无法修改新任务。D1 保存考试和作业正文，不存 Word 提取文本或模型原始响应，错误只对外提供本地错误码。
 
 | 状态                | 含义                                                                       |
 | ------------------- | -------------------------------------------------------------------------- |
