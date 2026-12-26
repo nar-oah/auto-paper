@@ -1,6 +1,6 @@
 # 课程同步 Worker
 
-`auto-paper-course-sync` 供 SvelteKit 服务端通过 `COURSE_SYNC` 调用。它同步在读课程，遍历包含附件的节点，把 DOC、DOCX 原件存进私有 R2，并向[论文要求分析 Worker](../requirement-analysis/README.md) 的独立队列投递任务。**候选数包含封面和普通资料，课程是否获得论文要求以分析结果为准。**
+`auto-paper-course-sync` 供 SvelteKit 服务端通过 `COURSE_SYNC` 调用。它同步在读课程，把 DOC、DOCX 原件存进私有 R2，把考试和作业的题目正文存进 D1，统一向[论文要求分析 Worker](../requirement-analysis/README.md) 的队列投递任务。**候选数包含封面和普通资料，课程是否获得论文要求以分析结果为准。**
 
 ## 本地检查
 
@@ -29,7 +29,7 @@ pnpm exec wrangler dev --local --env-file .dev.vars.example --ip 127.0.0.1 --por
 
 | 名称 | 来源与用途 |
 | --- | --- |
-| `DB` | D1 数据库 `auto-paper-db`，保存课程、候选附件、批次、任务和脱敏错误 |
+| `DB` | D1 数据库 `auto-paper-db`，保存课程、附件元数据、考试和作业正文、批次、任务和脱敏错误 |
 | `FILES` | 私有 R2 存储桶 `auto-paper-files`，保存原件 |
 | `SYNC_QUEUE` | 主队列 `auto-paper-course-sync`，重试耗尽后进入 `auto-paper-course-sync-dlq` |
 | `ANALYSIS_QUEUE` | 仅生产消息到 `auto-paper-requirement-analysis`，分析 Worker 负责消费和处理分析死信 |
@@ -38,7 +38,7 @@ pnpm exec wrangler dev --local --env-file .dev.vars.example --ip 127.0.0.1 --por
 | `STUDENT_ID`、`STUDENT_PASSWORD` | 学校账号与密码，使用 Secrets |
 | `SESSION_KEY` | 高熵随机 Secret，UTF-8 编码至少 32 字节，所有消费者使用同一个值 |
 
-真实联调会访问学校、消耗 Workers AI 额度，并将同步结果写入本地 D1 和 R2。
+**真实全量同步（含 `verify:sync`）可能开始尚未作答的考试或作业，触发学校的计时。** 测试请优先使用上面的 Vitest 模拟环境。真实联调会访问学校、消耗 Workers AI 额度，并将同步结果写入本地 D1 和 R2。
 
 1. 若没有本地文件，执行 `cp -n .dev.vars.example .dev.vars`。在本地填写三个 Secret。新建本地密钥时可用 `openssl rand -base64 32` 生成，勿提交、粘贴到日志或与其他服务共用。切勿在批次运行期间轮换密钥。
 2. 确认已执行本地 D1 迁移。需要真实 AI 时，让 Wrangler 使用已授权的 Cloudflare 账户，执行 `pnpm exec wrangler dev --ip 127.0.0.1 --port 8787`。检查启动输出中 D1、R2、Queues 均为本地资源。AI 需要[远程绑定支持](https://developers.cloudflare.com/workers/development-testing/bindings-per-env/)，不要使用整个 Worker 的 `--remote` 开发模式。
@@ -100,8 +100,8 @@ curl -sS -D - -o /dev/null "$base/courses/$course_id/materials/$node_id/$materia
 | `GET /sync/latest`、`GET /sync/:id` | 批次 ID、状态、课程总数、处理数、成功数、失败数、开始与结束时间、错误码 |
 | `GET /sync/:id/errors` | 按记录顺序返回任务、课程、节点、附件 ID、错误码和时间。无对应上下文的 ID 为 null |
 | `GET /courses` | 最新一次已取得课程列表的批次中，每门课的 `id`、`name`、`lastRunId`、`updatedAt`、`syncStatus`、`candidateCount` |
-| `GET /courses/:id/materials` | 当前批次的候选元数据，包含节点、文件名、扩展名、哈希、大小和下载状态 |
-| `GET /courses/:id/materials/:nodeId/:materialId/file` | 仅对当前批次中已下载的候选返回原件流。使用私有缓存策略及附件下载响应头 |
+| `GET /courses/:id/materials` | 当前批次的候选资料。`kind` 为 `material`、`exam` 或 `work`，`id` 为对应列表行 ID。考试和作业返回纯文本 `content`，文件名和扩展名为 null |
+| `GET /courses/:id/materials/:nodeId/:materialId/file` | 仅对当前批次已下载的 Word 附件返回原件流。使用私有缓存策略及附件下载响应头 |
 
 JSON 成功响应包含 `ok: true` 和 `data`，失败格式为 `{"ok":false,"error":{"code":"..."}}`。参数无效返回 400，资源不存在返回 404，方法不符返回 405，内部故障返回 500。时间使用 UTC。接口不返回 Cookie、token、加密会话、学校原始下载地址或 R2 Key。
 
@@ -117,13 +117,15 @@ const result = await response.json();
 ## 任务、存储和故障处理
 
 - D1 部分唯一索引限制同一时间只有一个运行中的批次。启动时若旧批次两小时没有进展，会将其标为 `SYNC_TIMEOUT` 并清除会话。这项检查由下一次启动触发。
-- 登录与所有学校 API 共用 tough-cookie 会话，POST 使用原生 FormData。通过 SHA-256 将高熵 `SESSION_KEY` 转为 AES-256 密钥，再用 AES-GCM、随机 12 字节 IV 和批次 ID 附加认证数据加密 CookieJar 与 token。每次保存更新密文，结束时清空。队列消息只含任务 UUID 和进度版本。
+- 登录与所有学校 API 共用 tough-cookie 会话。通过 SHA-256 将高熵 `SESSION_KEY` 转为 AES-256 密钥，再用 AES-GCM、随机 12 字节 IV 和批次 ID 附加认证数据加密 CookieJar 与 token。每次保存更新密文，结束时清空。队列消息只含任务 UUID 和进度版本。
+- 同一节点分别检查 `tabFile`、`tabExam` 和 `tabWork`，只处理严格为 `true` 的入口。考试和作业从列表链接提取 `examId` 或 `workId`，只读取可开始（`flag=0`）和进行中（`flag=1`）的任务。仅在可开始且入口页显示有效的开始按钮时请求开始，结果不确定时不重发。不会答题、提交或访问题目正文中的链接。
+- 考试和作业每项预留最多 4 次学校请求、1 次 D1 写入及 4 次分析投递和异常处理操作。正文按 UTF-8 计算 SHA-256 和大小，直接进入分析，无需 Word 解析或 R2。
 - 章节或资料接口明确返回 `status: false` 且提示“课程已结束”时，停止读取该课剩余节点，保留课程并按处理完成计数。没有附件节点的课程也正常完成。其他缺少列表或分页信息的异常仍记录为 `INVALID_RESPONSE`。
 - 课程清单和课程任务在一次 D1 事务中写入，每次最多投递 100 门。主队列保持 `max_batch_size=1`、`max_concurrency=1`。续接先入队再提交新进度，依赖主队列串行消费，请勿独立提高并发。旧版本和已完成任务的重复消息会被忽略。
 - 每次扫描按 28 次操作分配预算，额外预留登录、状态、排队和汇总开销。每个 Word 候选按最多 3 次 GET、2 次 R2 操作、1 次附件写入和 4 次分析投递及异常记录操作预留预算。大课程保存节点列表、当前节点、页码和页内偏移。页中续接会重读当前页，若学校在同步途中变更分页顺序，可能漏项或重复读取，可再次同步核对。参见 [Workers 限制](https://developers.cloudflare.com/workers/platform/limits/)、[D1 限制](https://developers.cloudflare.com/d1/platform/limits/)及 [Queues 限制](https://developers.cloudflare.com/queues/platform/limits/)。
 - 仅访问 HTTPS 的 `s3.taiskeji.com`，逐跳校验最多两次重定向，不携带学校登录头。单文件限制 16 MiB，下载超时 30 秒。两处均无后缀或后缀冲突时记录 `FILE_TYPE_UNKNOWN` 并跳过。已明确为其他格式的文件直接略过。文件内容不做 Word 结构解析。
 - 每批次重新下载。R2 路径为 `requirements/{courseId}/{nodeId}/{materialId}/{sha256}.{extension}`。同一附件内容未变时复用对象，有变化时写入新对象并更新 D1。旧版对象暂不自动清理。
-- 附件行成功写入 D1 后按 SHA-256 和分析版本申请任务，队列仅接收任务 UUID。同内容的多个附件共用结果。投递失败时游标保留待发附件信息，下次重试先补发，避免重新下载。重试耗尽会在同步错误列表记录 `ANALYSIS_QUEUE_SEND`，原件仍可下载，同步继续处理后续附件。可通过分析服务补发，下一次同步也会重新投递 `QUEUE_SEND` 任务。同步状态与分析状态独立。
+- 候选资料成功写入 D1 后按 SHA-256 和分析版本申请任务，队列仅接收任务 UUID。同内容的资料共用结果。投递失败时游标保留待发哈希及资料标识，下次重试先补发，避免重复获取。重试耗尽会在同步错误列表记录 `ANALYSIS_QUEUE_SEND`，保留原件或正文并继续处理后续资料。可通过分析服务补发，下一次同步也会重新投递 `QUEUE_SEND` 任务。同步状态与分析状态独立。
 - 会话失效时每个课程任务最多重新登录一次。网络和存储瞬时错误按消息有限退避重试，最多重试 3 次。附件重试用尽后记录失败并继续扫描。仍无法处理的消息由死信消费者结束任务并汇总。发现任务失败会终止批次。错误接口只提供本地定义的代码。
 - 排查时优先检查 `CONFIGURATION`、`SESSION_KEY_INVALID`、`CREDENTIALS`、`CAPTCHA` 和 `CAPTCHA_MODEL`。若出现 `NETWORK`、`INVALID_RESPONSE`、`UNSAFE_DOWNLOAD_URL` 或 `FILE_TOO_LARGE`，分别检查网络、响应结构、允许的附件域名或文件体积。请勿记录完整登录响应、凭据或原始文件。
 
@@ -136,4 +138,4 @@ pnpm exec wrangler d1 migrations apply auto-paper-db --remote
 pnpm run deploy
 ```
 
-发布前确认共享 D1 已应用 `0002_requirement_analysis.sql`，分析队列及其消费者已就绪。分析版本变更后同时更新两个 Worker。保持 `workers_dev: false`、`preview_urls: false`、R2 私有且不添加公网路由。课程同步沿用每周一 UTC 00:00 的定时任务。
+发布前等待当前同步结束，确认共享 D1 已按顺序应用至 `0003_assessment_content.sql`，分析队列及其消费者已就绪。分析版本变更后同时更新两个 Worker。保持 `workers_dev: false`、`preview_urls: false`、R2 私有且不添加公网路由。课程同步沿用每周一 UTC 00:00 的定时任务。
