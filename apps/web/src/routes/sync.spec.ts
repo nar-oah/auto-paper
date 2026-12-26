@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import type { ActionData, PageServerLoadEvent } from './$types';
 import { actions, load } from './+page.server';
 import Page from './+page.svelte';
+import { isSyncing } from './sync';
 
 const { sync, analysis } = vi.hoisted(() => {
 	const sync = vi.fn<typeof fetch>();
@@ -15,11 +16,12 @@ const { sync, analysis } = vi.hoisted(() => {
 afterAll(() => vi.unstubAllGlobals());
 afterEach(() => vi.resetAllMocks());
 
-async function renderPage(status: string | null, form: ActionData = null) {
+async function renderPage(status: string | null | Error, form: ActionData = null) {
 	sync.mockImplementation((url) => {
 		if (url === 'https://course-sync/courses')
 			return Promise.resolve(Response.json({ ok: true, data: [] }));
 		if (url !== 'https://course-sync/sync/latest') throw new Error('unexpected request');
+		if (status instanceof Error) return Promise.reject(status);
 		return Promise.resolve(
 			status
 				? Response.json({ ok: true, data: { status, startedAt: '2026-01-01 00:00:00' } })
@@ -59,6 +61,10 @@ it.each([
 		expect(sync).toHaveBeenCalledExactlyOnceWith('https://course-sync/sync', { method: 'POST' });
 		expect(analysis).not.toHaveBeenCalled();
 		if ('status' in form) throw new Error('Unexpected submission failure');
+		const unavailable = await renderPage(new Error('unavailable'), form);
+		expect(unavailable).toContain('最近同步状态加载失败');
+		expect(unavailable).toMatch(disabledSyncButton);
+		expect(unavailable).toContain('自动刷新');
 		const body = await renderPage('running', form);
 		expect(body).toMatch(disabledSyncButton);
 		expect(body).toContain(message);
@@ -70,6 +76,29 @@ it.each([
 		expect(finished).not.toContain('自动刷新');
 	}
 );
+
+it.each(['succeeded', 'partial', 'failed'] as const)(
+	'keeps polling through missing status updates until a run reaches %s',
+	(status) => {
+		const time = '2026/01/01 08:00';
+		const running = isSyncing({ status: 'running', time }, false);
+		expect(running).toBe(true);
+		const interrupted = isSyncing(null, running);
+		expect(interrupted).toBe(true);
+		expect(isSyncing(null, interrupted)).toBe(true);
+		expect(isSyncing({ status: 'queued', time: null }, interrupted)).toBe(true);
+		const finished = isSyncing({ status, time }, interrupted);
+		expect(finished).toBe(false);
+		expect(isSyncing(null, finished)).toBe(false);
+	}
+);
+
+it('does not assume a sync is active when the initial status query fails', async () => {
+	const body = await renderPage(new Error('unavailable'));
+	expect(body).toContain('最近同步状态加载失败');
+	expect(body).not.toMatch(disabledSyncButton);
+	expect(body).not.toContain('自动刷新');
+});
 
 it('disables sync for an active run on page load, even before the first catalog arrives', async () => {
 	const body = await renderPage('running');
