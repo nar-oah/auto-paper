@@ -5,6 +5,7 @@ import { failure, success } from "./http";
 import { readUpload, UploadError } from "./validation";
 
 type Paper = {
+	title: string;
 	version: string;
 	fileName: string;
 	markdownKey: string;
@@ -15,7 +16,7 @@ const assetMap = z.record(z.string(), z.object({ key: z.string() }));
 
 function findCourse(db: D1Database, courseId: number) {
 	return db
-		.prepare(`SELECT c.last_run_id AS runId, c.submitted, p.version, p.file_name AS fileName,
+		.prepare(`SELECT c.last_run_id AS runId, c.submitted, p.version, p.title, p.file_name AS fileName,
 			p.markdown_key AS markdownKey, p.assets
 		FROM courses c LEFT JOIN papers p ON p.course_id = c.id
 		WHERE c.id = ? AND c.last_run_id = ${currentCatalog}`)
@@ -183,5 +184,6 @@ export async function downloadPaper(env: Env, courseId: number) {
 		}
 		entries[path] = new Uint8Array(await object.arrayBuffer());
 	}
-	return archive(entries, [{ courseId, fileName: course.fileName }], `paper-${courseId}.zip`);
+	const { title, fileName, version } = course;
+	return archive(entries, [{ courseId, fileName, title, version }], `paper-${courseId}.zip`);
 }

@@ -99,7 +99,7 @@ it("stores the title, immutable keys and checksums, and downloads the original r
 	expect(files[fileName]).toEqual(new TextEncoder().encode(source));
 	expect(files[path]).toEqual(png);
 	expect(JSON.parse(strFromU8(files["manifest.json"]))).toEqual({
-		courses: [{ courseId: 1, fileName }],
+		courses: [{ courseId: 1, fileName, title: "管理 & 实践", version }],
 	});
 	await env.FILES.delete(prefix + path);
 	expect((await exports.default.fetch(url)).status).toBe(404);

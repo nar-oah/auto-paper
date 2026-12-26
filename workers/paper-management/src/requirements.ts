@@ -42,6 +42,8 @@ function fileName(name: string, id: number, used: Set<string>) {
 type Source = {
 	courseId: number;
 	name: string;
+	materialId: number | null;
+	syncStatus: string | null;
 	result: string | null;
 };
 
@@ -55,7 +57,13 @@ function section(heading: string, lines: Array<string>) {
 
 function requirements(sources: Array<Source>) {
 	const blocks = new Set<string>();
-	for (const { result } of sources) {
+	for (const { result, materialId, syncStatus } of sources) {
+		if (syncStatus && syncStatus !== "succeeded") {
+			return null;
+		}
+		if (materialId === null) {
+			continue;
+		}
 		// An unprocessed or malformed source must not leave a partial assignment in the ZIP.
 		if (!result) {
 			return null;
@@ -76,20 +84,19 @@ function requirements(sources: Array<Source>) {
 			blocks.add(block);
 		}
 	}
-	return blocks.size ? Array.from(blocks).join("\n\n---\n\n") + "\n" : null;
+	return blocks.size ? Array.from(blocks).join("\n\n---\n\n") + "\n" : "";
 }
 
 export async function downloadRequirements(db: D1Database) {
 	// One snapshot, including incomplete sources that the analysis API normally filters out.
 	const { results } = await db
 		.prepare(
-			`SELECT c.id AS courseId, c.name, a.result
+			`SELECT c.id AS courseId, c.name, t.status AS syncStatus, m.id AS materialId, a.result
 		FROM courses c
 		LEFT JOIN sync_tasks t ON t.run_id = c.last_run_id AND t.course_id = c.id AND t.type = 'course'
 		LEFT JOIN materials m ON m.course_id = c.id AND m.last_run_id = c.last_run_id
 		LEFT JOIN document_analyses a ON a.sha256 = m.sha256 AND a.version = ?
 			AND a.status = 'succeeded' AND ${availableMaterial}
-			AND (t.status IS NULL OR t.status = 'succeeded')
 		WHERE c.last_run_id = ${currentCatalog} AND c.submitted = 0
 			AND NOT EXISTS (SELECT 1 FROM papers p WHERE p.course_id = c.id)
 		ORDER BY c.id, m.node_id, m.id, m.kind`,
@@ -99,12 +106,13 @@ export async function downloadRequirements(db: D1Database) {
 
 	const used = new Set(["agents.md", "manifest.json", "__macosx"]);
 	const skipped = [];
+	const empty = [];
 	const courses = [];
 	const files: Record<string, Uint8Array> = { "AGENTS.md": strToU8(instructions) };
 	for (const [courseId, sources] of Map.groupBy(results, (row) => row.courseId)) {
 		const text = requirements(sources);
 		if (!text) {
-			skipped.push(courseId);
+			(text === null ? skipped : empty).push(courseId);
 			continue;
 		}
 		const name = fileName(sources[0].name, courseId, used);
@@ -116,12 +124,15 @@ export async function downloadRequirements(db: D1Database) {
 		: failure(
 				409,
 				"NO_REQUIREMENTS",
-				skipped.length
+				skipped.length || empty.length
 					? "暂无可下载的完整需求，请检查课程同步和要求分析结果。"
 					: "没有待编写的课程。",
 			);
 	if (skipped.length) {
 		response.headers.set("X-Skipped-Courses", skipped.join(","));
+	}
+	if (empty.length) {
+		response.headers.set("X-Empty-Courses", empty.join(","));
 	}
 	return response;
 }

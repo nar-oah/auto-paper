@@ -169,11 +169,13 @@ it('explains skipped requirements even when the archive is empty', async () => {
 			{ ok: false, error: { message: '暂无可下载的需求。' } },
 			{
 				status: 409,
-				headers: { 'X-Skipped-Courses': '3,4' }
+				headers: { 'X-Skipped-Courses': '3,4', 'X-Empty-Courses': '2' }
 			}
 		)
 	);
-	await expect(download(courses)).rejects.toThrow(/暂无可下载的需求.*分析尚未完成.*经济学、数学/);
+	await expect(download(courses)).rejects.toThrow(
+		/暂无可下载的需求.*分析尚未完成.*经济学、数学.*未发现有效的论文要求.*管理学/
+	);
 	expect(browser).toHaveBeenCalledWith('/requirements.zip');
 });
 

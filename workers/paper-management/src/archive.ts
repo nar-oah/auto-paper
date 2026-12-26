@@ -2,7 +2,7 @@ import { strToU8, zipSync } from "fflate";
 
 export function archive(
 	files: Record<string, Uint8Array>,
-	courses: Array<{ courseId: number; fileName: string }>,
+	courses: Array<{ courseId: number; fileName: string; title?: string; version?: string }>,
 	name: string,
 ) {
 	files["manifest.json"] = strToU8(JSON.stringify({ courses }, null, 2));

@@ -139,7 +139,8 @@ it("does not create an empty ZIP when no course has usable requirements", async 
 	await source(3, "work", { ...assignment, titles: [], requirements: [] });
 	const response = await download();
 	expect(response.status).toBe(409);
-	expect(response.headers.get("X-Skipped-Courses")).toBe("1,2,3");
+	expect(response.headers.has("X-Skipped-Courses")).toBe(false);
+	expect(response.headers.get("X-Empty-Courses")).toBe("1,2,3");
 	expect(await response.json()).toMatchObject({ ok: false, error: { code: "NO_REQUIREMENTS" } });
 });
 
@@ -151,6 +152,7 @@ it("reserves portable, unique Markdown and directory names and preserves course 
 		"a_b",
 		"AGENTS",
 		"manifest.json",
+		"__MACOSX",
 		"NUL",
 		"../",
 		"📚".repeat(80),
@@ -164,7 +166,7 @@ it("reserves portable, unique Markdown and directory names and preserves course 
 		courses: Array<{ courseId: number; fileName: string }>;
 	}>();
 	expect(courses.map(({ courseId }) => courseId)).toEqual(names.map((_, i) => i + 1));
-	const used = new Set(["agents.md", "manifest.json"]);
+	const used = new Set(["agents.md", "manifest.json", "__macosx"]);
 	for (const { fileName } of courses) {
 		expect(files[fileName]).toContain("数字治理");
 		expect(fileName).not.toMatch(/[\\/:*?"<>|]|^\.|^nul\./i);

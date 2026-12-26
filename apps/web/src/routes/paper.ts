@@ -86,13 +86,26 @@ export async function download(courses: Course[], course?: Course) {
 	const path = course ? paperPath(course.id) : resolve('/requirements.zip');
 	const response = await fetch(path).catch(() => null);
 	if (!response) throw new Error('下载失败，请检查网络后重试。');
-	const ids = response.headers.get('X-Skipped-Courses')?.split(',').filter(Boolean) ?? [];
-	const names = ids.map(
-		(id) => courses.find((item) => String(item.id) === id)?.name ?? `课程 ${id}`
-	);
-	const skipped = names.length
-		? `以下课程的分析尚未完成或缺少有效要求，已跳过：${names.join('、')}。`
-		: '';
+	const names = (header: string) =>
+		response.headers
+			.get(header)
+			?.split(',')
+			.map((id) => {
+				const name = courses.find((item) => String(item.id) === id)?.name;
+				if (!name) return `课程 ${id}`;
+				return courses.filter((item) => item.name === name).length > 1
+					? `${name}（ID ${id}）`
+					: name;
+			})
+			.join('、');
+	const incomplete = names('X-Skipped-Courses');
+	const empty = names('X-Empty-Courses');
+	const skipped = [
+		incomplete && `同步或分析尚未完成，已跳过 ${incomplete}。请检查资料状态后重试。`,
+		empty && `未发现有效的论文要求，已跳过 ${empty}。`
+	]
+		.filter(Boolean)
+		.join(' ');
 	if (!response.ok || !response.headers.get('Content-Type')?.startsWith('application/zip')) {
 		const result = await response.json<{ error?: { message?: string } }>().catch(() => null);
 		throw new Error((result?.error?.message ?? '暂时无法下载，请刷新后重试。') + skipped);

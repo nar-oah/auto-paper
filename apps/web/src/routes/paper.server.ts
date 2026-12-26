@@ -51,7 +51,12 @@ export async function paperRequest(
 			'Cache-Control': 'private, no-store',
 			'X-Content-Type-Options': 'nosniff'
 		});
-		for (const name of ['Content-Type', 'Content-Disposition', 'X-Skipped-Courses']) {
+		for (const name of [
+			'Content-Type',
+			'Content-Disposition',
+			'X-Skipped-Courses',
+			'X-Empty-Courses'
+		]) {
 			const value = response.headers.get(name);
 			if (value) resultHeaders.set(name, value);
 		}
