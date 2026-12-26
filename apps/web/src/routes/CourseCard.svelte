@@ -153,7 +153,7 @@
 									{/if}
 								</div>
 							</div>
-							{#if file.downloaded && file.kind === 'material'}
+							{#if file.downloaded && file.extension}
 								<a
 									href={resolve('/courses/[id]/materials/[nodeId]/[materialId]/file', {
 										id: String(course.id),
