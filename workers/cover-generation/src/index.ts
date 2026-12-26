@@ -1,7 +1,60 @@
-import { env } from "cloudflare:workers";
+import { z } from "zod";
+import { renderCover } from "./cover";
+import { paperTitle } from "./fields";
+
+const contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const coverRequest = z.object({
+	paperId: z.string().regex(/^(?!\.{1,2}$)[^\s/\\\p{Cc}\p{Cs}]+$/u),
+	courseName: z.string().trim().min(1),
+	markdown: z.string().regex(/\S/),
+});
+
+function failure(status: number, code: string, allow?: string) {
+	const headers = new Headers({ "Cache-Control": "no-store" });
+	if (allow) {
+		headers.set("Allow", allow);
+	}
+	return Response.json({ ok: false, error: { code } }, { status, headers });
+}
 
 export default {
-	fetch(): Response {
-		return new Response(`Hello ${env.WORLD}!`);
+	async fetch(request: Request, env: Env): Promise<Response> {
+		if (new URL(request.url).pathname !== "/covers") {
+			return failure(404, "NOT_FOUND");
+		}
+		if (request.method !== "POST") {
+			return failure(405, "METHOD_NOT_ALLOWED", "POST");
+		}
+
+		const parsed = coverRequest.safeParse(await request.json().catch(() => null));
+		if (!parsed.success) {
+			return failure(400, "INVALID_PARAMETER");
+		}
+		const { paperId, courseName, markdown } = parsed.data;
+		const key = `papers/${paperId}/cover.docx`;
+		if (new TextEncoder().encode(key).byteLength > 1024) {
+			return failure(400, "INVALID_PARAMETER");
+		}
+
+		let cover: ArrayBuffer;
+		try {
+			const title = paperTitle(markdown);
+			if (!title) {
+				return failure(400, "MISSING_PAPER_TITLE");
+			}
+			cover = renderCover(courseName, title, new Date());
+		} catch {
+			return failure(500, "TEMPLATE_RENDER_FAILED");
+		}
+
+		try {
+			const stored = await env.FILES.put(key, cover, { httpMetadata: { contentType } });
+			if (!stored) {
+				return failure(503, "R2_WRITE");
+			}
+		} catch {
+			return failure(503, "R2_WRITE");
+		}
+		return Response.json({ ok: true, data: { key } }, { headers: { "Cache-Control": "no-store" } });
 	},
-} satisfies ExportedHandler;
+} satisfies ExportedHandler<Env>;
