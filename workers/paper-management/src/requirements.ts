@@ -105,8 +105,8 @@ export async function downloadRequirements(db: D1Database) {
 		.all<Source>();
 
 	const used = new Set(["agents.md", "manifest.json", "__macosx"]);
-	const skipped = [];
-	const empty = [];
+	const skipped: Array<number> = [];
+	const empty: Array<number> = [];
 	const courses = [];
 	const files: Record<string, Uint8Array> = { "AGENTS.md": strToU8(instructions) };
 	for (const [courseId, sources] of Map.groupBy(results, (row) => row.courseId)) {
