@@ -44,6 +44,7 @@ export function paperTitleLines(title: string) {
 	const breaks = [];
 	let width = 0;
 	let gap = 0;
+	let latestStart = 0;
 	for (const { segment, index } of graphemes.segment(title)) {
 		const units = segment.charCodeAt(0) < 128 ? 1 : 2;
 		// A space between words takes up room only if it stays on the same line.
@@ -52,12 +53,13 @@ export function paperTitleLines(title: string) {
 			continue;
 		}
 		if (width <= lineWidth) {
-			breaks.push({ index, left: width, rightStart: width + gap });
+			latestStart = width + gap;
+			breaks.push({ index, left: width, rightStart: latestStart });
 		}
 		width += gap + units;
 		gap = 0;
 		// Even the latest possible break must leave enough room for the rest.
-		if (width - breaks[breaks.length - 1].rightStart > lineWidth) {
+		if (width - latestStart > lineWidth) {
 			throw new PaperTitleTooLongError("Paper title exceeds two lines");
 		}
 	}
