@@ -222,7 +222,7 @@ describe('school API', () => {
 
 describe('assessment content', () => {
 	const paper = () => new Response('<div class="topic-item"><form action="/submit"><div class="content">' +
-		'<p>写一篇&nbsp;论文</p><p>要求 &amp; 说明<br>正文 &#x6D4B;&#35797;</p><script>脚本</script><textarea>答案</textarea>' +
+		'<p>写一篇&nbsp;论文</p>要求 &amp; 说明<br>正文 &#x6D4B;&#35797;<script>脚本</script><textarea>答案</textarea>' +
 		'</div><div>提交</div></form></div>');
 	const text = '写一篇 论文\n要求 & 说明\n正文 测试';
 

@@ -43,7 +43,7 @@ export async function readPage(body: string, token: string) {
 	const cleaned = await new HTMLRewriter()
 		.on('#start-btn', { element(el) { startHref = decode(el.getAttribute('href') ?? '').trim(); } })
 		.on('script, style, noscript, input, textarea, select, button, template', { element(el) { el.remove(); } })
-		.on('br, p, div, li, tr, h1, h2, h3, h4', { element(el) { el.before('\n'); } })
+		.on('br, p, div, li, tr, h1, h2, h3, h4', { element(el) { el.before('\n'); el.after('\n'); } })
 		.on('td, th', { element(el) { el.before(' '); } })
 		.transform(html(body)).text();
 	if (startHref) return { startHref, content: '' };
