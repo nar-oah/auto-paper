@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { loadPaperStates } from './paper.server';
 import { env } from 'cloudflare:workers';
 import type { Actions, PageServerLoad } from './$types';
 import { loadAnalyses, needsAnalysis, reanalyze, type MaterialKind } from './analysis.server';
@@ -119,11 +120,16 @@ async function materials(course: Course, analyses: Analyses) {
 	);
 }
 
-async function loadCourse(course: Course, analyses: Analyses) {
+async function loadCourse(course: Course, analyses: Analyses, papers: Awaited<ReturnType<typeof loadPaperStates>>) {
+	const state = papers?.get(course.id);
 	const files = await materials(course, analyses).catch(() => null);
 	return {
 		id: course.id,
 		name: course.name,
+		paperReady: !!state,
+		submitted: state?.submitted ?? false,
+		submittedAt: state?.submittedAt ? formatTime(state.submittedAt) : null,
+		paper: state?.paper ? { ...state.paper, uploadedAt: formatTime(state.paper.uploadedAt) } : null,
 		updatedAt: formatTime(course.updatedAt),
 		syncStatus: course.syncStatus ?? 'queued',
 		candidateCount: course.candidateCount,
@@ -141,9 +147,10 @@ async function loadCourse(course: Course, analyses: Analyses) {
 }
 
 async function loadCourses() {
-	const [courses, { byFile, error }] = await Promise.all([
+	const [courses, { byFile, error }, papers] = await Promise.all([
 		get<Course[]>('/courses'),
-		loadAnalyses()
+		loadAnalyses(),
+		loadPaperStates().catch(() => null)
 	]);
 	if (!Array.isArray(courses)) return { courses: null, analysisError: error };
 
@@ -153,7 +160,7 @@ async function loadCourses() {
 	for (let i = 0; i < courses.length; i += batchSize) {
 		results.push(
 			...(await Promise.all(
-				courses.slice(i, i + batchSize).map((course) => loadCourse(course, byFile))
+				courses.slice(i, i + batchSize).map((course) => loadCourse(course, byFile, papers))
 			))
 		);
 	}
