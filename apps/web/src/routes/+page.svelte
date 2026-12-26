@@ -14,18 +14,22 @@
 	let networkError = $state<ActionData>(null);
 	let feedback = $derived(submitting ? null : (networkError ?? form));
 	let busy = $derived(refreshing || submitting !== null);
+	let syncing = $derived(
+		data.latest?.status === 'running' || (!data.latest && !!form?.syncMessage)
+	);
 	let analyzing = $derived(data.courses?.some((course) => course.analyzing));
 	let visibilityState = $state<DocumentVisibilityState>();
 
-	const submit: SubmitFunction = ({ formData, cancel }) => {
-		const target = formData.get('target');
-		if (busy || typeof target !== 'string') return cancel();
+	const submit: SubmitFunction = ({ formElement, formData, cancel }) => {
+		const target = formElement.id === 'sync' ? 'sync' : formData.get('target');
+		if (busy || typeof target !== 'string' || (target === 'sync' && syncing)) return cancel();
 		submitting = target;
 		networkError = null;
 		return async ({ result, update }) => {
 			try {
 				if (result.type === 'error') {
-					networkError = { target, queued: 0, error: '无法确认提交结果，请刷新后重试。' };
+					const error = '无法确认提交结果，请刷新后重试。';
+					networkError = target === 'sync' ? { syncError: error } : { target, queued: 0, error };
 					return;
 				}
 				await update({ refreshAll: true });
@@ -35,7 +39,7 @@
 		};
 	};
 
-	function enhanceAnalysis(element: HTMLFormElement) {
+	function enhanceForm(element: HTMLFormElement) {
 		const action = enhance(element, submit);
 		return () => action.destroy();
 	}
@@ -51,7 +55,7 @@
 	}
 
 	$effect(() => {
-		if (!analyzing || busy || visibilityState !== 'visible') return;
+		if ((!syncing && !analyzing) || busy || visibilityState !== 'visible') return;
 		const timer = setTimeout(() => void refresh(), 5000);
 		return () => clearTimeout(timer);
 	});
@@ -73,11 +77,27 @@
 				Auto Paper
 			</div>
 			<form
+				id="sync"
+				method="POST"
+				action="?/sync"
+				{@attach enhanceForm}
+				class="order-last grow sm:order-none sm:grow-0"
+			>
+				<button
+					type="submit"
+					disabled={busy || syncing}
+					title="同步课程和资料，可能启动考试或作业计时"
+					class="w-full cursor-pointer rounded-lg border border-blue-200 bg-white px-3.5 py-2 text-sm text-blue-700 font-medium leading-5 shadow-sm transition-colors hover:bg-blue-50 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
+				>
+					{submitting === 'sync' ? '正在提交…' : syncing ? '同步中…' : '同步课程'}
+				</button>
+			</form>
+			<form
 				id="reanalyze"
 				method="POST"
 				action="?/reanalyze"
-				{@attach enhanceAnalysis}
-				class="order-last w-full sm:order-none sm:w-auto"
+				{@attach enhanceForm}
+				class="order-last grow sm:order-none sm:grow-0"
 			>
 				<button
 					type="submit"
@@ -143,7 +163,14 @@
 						{/if}
 					</div>
 					<div aria-live="polite" class="text-sm leading-6">
-						{#if feedback && (feedback.target === 'all' || !data.courses?.some((course) => String(course.id) === feedback.target))}
+						{#if syncing}
+							<div class="text-blue-700">
+								{feedback?.syncMessage ?? '正在同步课程。'}数据将自动刷新。
+							</div>
+						{/if}
+						{#if feedback?.syncError}
+							<div class="text-red-700">{feedback.syncError}</div>
+						{:else if feedback?.target && (feedback.target === 'all' || !data.courses?.some((course) => String(course.id) === feedback.target))}
 							<AnalysisFeedback {feedback} />
 						{/if}
 						{#if data.analysisError}

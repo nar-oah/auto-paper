@@ -5,7 +5,6 @@
 </script>
 
 <details
-	open
 	class="mt-3 rounded-xl bg-[#f5f8fd] px-4 text-sm text-slate-700 leading-6 [overflow-wrap:anywhere]"
 >
 	<summary class="cursor-pointer py-2.5 text-blue-700 font-medium focus-visible:outline-blue-600">
