@@ -32,18 +32,20 @@ beforeEach(() => {
 	vi.resetAllMocks();
 	vi.stubGlobal('fetch', browser);
 	vi.stubGlobal('confirm', confirm);
-	sync.mockImplementation(async (url) => {
+	sync.mockImplementation((url) => {
 		if (url === 'https://course-sync/sync/latest')
-			return ok({ status: 'succeeded', startedAt: time });
+			return Promise.resolve(ok({ status: 'succeeded', startedAt: time }));
 		if (url !== 'https://course-sync/courses') throw new Error('unexpected request');
-		return ok(
-			['文学', '管理学', '经济学', '数学'].map((name, index) => ({
-				id: index + 1,
-				name,
-				candidateCount: 0,
-				updatedAt: time,
-				syncStatus: 'succeeded'
-			}))
+		return Promise.resolve(
+			ok(
+				['文学', '管理学', '经济学', '数学'].map((name, index) => ({
+					id: index + 1,
+					name,
+					candidateCount: 0,
+					updatedAt: time,
+					syncStatus: 'succeeded'
+				}))
+			)
 		);
 	});
 	analysis.mockResolvedValue(ok([]));

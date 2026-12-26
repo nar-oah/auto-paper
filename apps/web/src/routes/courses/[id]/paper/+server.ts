@@ -1,7 +1,6 @@
 import { paperRequest } from '../../../paper.server';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = ({ request, params }) =>
-	paperRequest(request, 'paper', params.id);
-export const POST = GET;
-export const DELETE = GET;
+const handle: RequestHandler = ({ request, params }) => paperRequest(request, 'paper', params.id);
+
+export { handle as GET, handle as POST, handle as DELETE };

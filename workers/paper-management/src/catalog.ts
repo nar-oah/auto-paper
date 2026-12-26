@@ -2,8 +2,6 @@ import { currentCatalog } from "@auto-paper/analysis-schedule/current";
 import { z } from "zod";
 import { failure, success } from "./http";
 
-export { currentCatalog } from "@auto-paper/analysis-schedule/current";
-
 type Status = {
 	courseId: number;
 	submitted: number;

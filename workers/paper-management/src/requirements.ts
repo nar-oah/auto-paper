@@ -97,7 +97,7 @@ export async function downloadRequirements(db: D1Database) {
 		.bind(ANALYSIS_VERSION)
 		.all<Source>();
 
-	const used = new Set(["agents.md", "manifest.json"]);
+	const used = new Set(["agents.md", "manifest.json", "__macosx"]);
 	const skipped = [];
 	const courses = [];
 	const files: Record<string, Uint8Array> = { "AGENTS.md": strToU8(instructions) };

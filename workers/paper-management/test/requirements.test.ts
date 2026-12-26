@@ -160,9 +160,9 @@ it("reserves portable, unique Markdown and directory names and preserves course 
 		await source(i + 1);
 	}
 	const files = await zip(await download());
-	const { courses } = JSON.parse(files["manifest.json"]) as {
+	const { courses } = await new Response(files["manifest.json"]).json<{
 		courses: Array<{ courseId: number; fileName: string }>;
-	};
+	}>();
 	expect(courses.map(({ courseId }) => courseId)).toEqual(names.map((_, i) => i + 1));
 	const used = new Set(["agents.md", "manifest.json"]);
 	for (const { fileName } of courses) {

@@ -42,7 +42,10 @@
 		error = '';
 		skipped = '';
 		try {
-			if (await operation()) await refreshAll();
+			if (await operation()) {
+				await refreshAll();
+				if (target) target = courses.find((course) => course.id === target?.id) ?? target;
+			}
 		} catch (e) {
 			error = e instanceof Error ? e.message : '操作失败，请刷新后重试。';
 		} finally {
@@ -53,7 +56,7 @@
 	function upload(input: HTMLInputElement) {
 		const files = Array.from(input.files ?? []);
 		input.value = '';
-		if (!files.length) return;
+		if (!files.length || busy) return;
 		results = [];
 		void perform(() => uploadPapers(files, courses, target, (result) => results.push(result)));
 	}

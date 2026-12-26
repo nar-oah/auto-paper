@@ -30,7 +30,9 @@ export function toggleSubmission(course: Course) {
 export async function deletePaper(course: Course) {
 	if (
 		!course.paper ||
-		!confirm(`确认删除「${course.name}」的论文源文件和图片？提交状态将保持不变。`)
+		!confirm(
+			`确认删除「${course.name}」（课程 ID ${course.id}）的论文源文件和图片？提交状态将保持不变。`
+		)
 	)
 		return false;
 	await mutation(paperPath(course.id), {
@@ -60,7 +62,9 @@ export async function uploadPapers(
 			const action = target.paper ? '替换已有论文源文件和图片' : '上传论文源文件';
 			const status = target.submitted ? '课程已提交，' : '';
 			if (
-				!confirm(`「${target.name}」${status}确认用 ${fileName} ${action}？提交状态将保持不变。`)
+				!confirm(
+					`「${target.name}」（课程 ID ${target.id}）${status}确认用 ${fileName} ${action}？提交状态将保持不变。`
+				)
 			) {
 				report({ fileName, error: '已取消上传。' });
 				continue;
@@ -80,7 +84,8 @@ export async function uploadPapers(
 
 export async function download(courses: Course[], course?: Course) {
 	const path = course ? paperPath(course.id) : resolve('/requirements.zip');
-	const response = await fetch(path);
+	const response = await fetch(path).catch(() => null);
+	if (!response) throw new Error('下载失败，请检查网络后重试。');
 	const ids = response.headers.get('X-Skipped-Courses')?.split(',').filter(Boolean) ?? [];
 	const names = ids.map(
 		(id) => courses.find((item) => String(item.id) === id)?.name ?? `课程 ${id}`
