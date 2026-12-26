@@ -9,7 +9,9 @@ async function verify(port) {
 			signal: AbortSignal.timeout(30_000),
 		});
 		const body = await response.json();
-		if (!response.ok || !body.ok) throw new Error(body.error?.code);
+		if (!response.ok || !body.ok) {
+			throw new Error(body.error?.code);
+		}
 		return body.data;
 	};
 
@@ -28,14 +30,20 @@ async function verify(port) {
 			failedCourses,
 			error,
 		});
-		if (progress !== summary) console.log(summary);
+		if (progress !== summary) {
+			console.log(summary);
+		}
 		progress = summary;
-		if (status === "running") continue;
+		if (status === "running") {
+			continue;
+		}
 		const errors = await request(`/sync/${id}/errors`);
 		console.log("课程与错误码", [
 			...new Set(errors.map(({ courseId, code }) => `${courseId ?? "-"} ${code}`)),
 		]);
-		if (status !== "succeeded") return false;
+		if (status !== "succeeded") {
+			return false;
+		}
 		const courses = await request("/courses");
 		console.log(
 			"课程数",
@@ -55,8 +63,12 @@ async function verify(port) {
 try {
 	const { values } = parseArgs({ options: { port: { type: "string", default: "8787" } } });
 	const port = Number(values.port);
-	if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("INVALID_PORT");
-	if (!(await verify(port))) process.exitCode = 1;
+	if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+		throw new Error("INVALID_PORT");
+	}
+	if (!(await verify(port))) {
+		process.exitCode = 1;
+	}
 } catch (error) {
 	const known = ["SYNC_IN_PROGRESS", "RUN_NOT_FOUND", "INTERNAL_ERROR"];
 	if (error.code?.startsWith("ERR_PARSE_ARGS_") || error.message === "INVALID_PORT") {
