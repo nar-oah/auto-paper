@@ -25,7 +25,6 @@ export default defineConfig({
 			ANALYSIS_QUEUE: bindings.queue({ name: "auto-paper-requirement-analysis" }),
 		},
 		triggers: [
-			triggers.scheduled({ schedule: "0 0 * * MON" }),
 			triggers.queue({
 				name: "auto-paper-course-sync",
 				maxBatchSize: 1,

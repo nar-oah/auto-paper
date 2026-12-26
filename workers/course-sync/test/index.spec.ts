@@ -1,9 +1,4 @@
-import {
-	createExecutionContext,
-	createMessageBatch,
-	createScheduledController,
-	getQueueResult,
-} from "cloudflare:test";
+import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 import { processCourse } from "../src/course";
@@ -660,10 +655,10 @@ describe("course sync worker", () => {
 		expect(await s.latest()).toMatchObject({ data: { status: "succeeded", succeededCourses: 1 } });
 	});
 
-	it("handles scheduled discovery, empty catalogs and more than one queue batch", async () => {
+	it("handles empty catalogs and more than one queue batch", async () => {
 		const s = simulation();
 		s.school.courses = () => result([]);
-		await worker.scheduled(createScheduledController(), s.bindings);
+		await s.start();
 		await s.drain();
 		expect(await s.latest()).toMatchObject({ data: { status: "succeeded", totalCourses: 0 } });
 		s.school.courses = () => result(links(102));
