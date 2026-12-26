@@ -3,18 +3,26 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"dev": "cf dev",
-		"build": "cf build",
-		"deploy": "cf deploy",
-		"check": "cf workers types && vp check",
+		"dev": "pnpm exec cf dev",
+		"build": "pnpm exec cf build",
+		"deploy": "pnpm exec cf deploy",
+		"check": "pnpm run typecheck && vp check",
 		"format": "vp fmt",
 		"test": "vp test",
-		"typecheck": "cf workers types && vp check --no-fmt --no-lint"
+		"typecheck": "pnpm exec cf workers types && tsc --noEmit"
+	},
+	"dependencies": {
+		"@auto-paper/analysis-schedule": "workspace:*",
+		"entities": "^9.0.0",
+		"fflate": "^0.8.4",
+		"marked": "^18.4.4",
+		"zod": "^4.6.7"
 	},
 	"devDependencies": {
 		"@cloudflare/oxlint-config": "0.3.0",
 		"@cloudflare/vite-plugin": "^2.0.0",
 		"@cloudflare/vitest-plugin": "^1.8.3",
+		"@types/node": "^26.6.12",
 		"cf": "^1.4.0",
 		"typescript": "^7.0.2",
 		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",

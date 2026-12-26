@@ -3,7 +3,18 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
-	plugins: [cloudflare()],
+	server: {
+		host: "127.0.0.1",
+		port: 8793,
+		strictPort: true,
+		allowedHosts: ["paper-management"],
+	},
+	plugins: [
+		cloudflare({
+			persistState: { path: "../../.cloudflare/state" },
+			remoteBindings: false,
+		}),
+	],
 	fmt: { useTabs: true },
 	lint: {
 		extends: [workersLint],
