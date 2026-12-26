@@ -22,7 +22,7 @@ export async function listPapers(db: D1Database) {
 		FROM courses c LEFT JOIN papers p ON p.course_id = c.id
 		WHERE c.last_run_id = ${currentCatalog} ORDER BY c.id`,
 		)
-		.all<Status & Paper>();
+		.all<Status & (Paper | { version: null })>();
 	return success(
 		results.map(({ courseId, submitted, submittedAt, ...paper }) => ({
 			courseId,

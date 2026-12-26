@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { documentAnalysis } from "@auto-paper/analysis-schedule/result";
 import type { DocumentAnalysis } from "@auto-paper/analysis-schedule/result";
-export { documentAnalysis } from "@auto-paper/analysis-schedule/result";
+
+export { documentAnalysis };
 export type { DocumentAnalysis, PaperRequirement } from "@auto-paper/analysis-schedule/result";
 
 const completion = z.object({

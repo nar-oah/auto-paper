@@ -332,3 +332,30 @@ it("rejects truncated images, zero dimensions and empty image data, and accepts 
 	);
 	expect(response.status).toBe(200);
 });
+
+it("recovers a committed replacement if D1 loses the acknowledgement", async () => {
+	const previous = await create();
+	const lost = vi.fn(async (statement: D1PreparedStatement) => {
+		await statement.first();
+		throw new Error("Response lost");
+	});
+	const DB = Object.assign({}, env.DB, {
+		prepare(query: string) {
+			const statement = env.DB.prepare(query);
+			if (!query.includes("INSERT INTO papers")) {
+				return statement;
+			}
+			return {
+				bind: (...values: Array<unknown>) => ({ first: () => lost(statement.bind(...values)) }),
+			};
+		},
+	});
+	const response = await uploadPaper(request(replacement(), previous), { ...env, DB }, 1);
+	expect(lost).toHaveBeenCalledOnce();
+	expect(response.status).toBe(200);
+	const latest = await current();
+	expect(latest).not.toBe(previous);
+	expect(await response.json()).toMatchObject({ data: { title: "新论文", version: latest } });
+	expect(await keys()).toEqual([`papers/1/${latest}/${fileName}`]);
+	expect((await exports.default.fetch(url)).status).toBe(200);
+});
