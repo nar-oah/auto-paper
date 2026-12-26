@@ -9,7 +9,8 @@ const id = z
 	.transform(Number)
 	.pipe(z.int().positive());
 const fileIds = z.tuple([id, id, id]);
-const current = `FROM (SELECT m.course_id AS courseId, m.node_id AS nodeId, m.id AS materialId, m.sha256
+const kind = z.enum(["material", "exam", "work"]);
+const current = `FROM (SELECT m.course_id AS courseId, m.node_id AS nodeId, m.id AS materialId, m.kind, m.sha256
 	${downloaded}) d LEFT JOIN document_analyses a ON a.sha256 = d.sha256 AND a.version = ?`;
 const pageSize = 100;
 const pages = new Map<string, keyof typeof rescheduleWhen>([
@@ -34,6 +35,7 @@ type AnalysisRow = {
 	courseId: number;
 	nodeId: number;
 	materialId: number;
+	kind: z.infer<typeof kind>;
 	sha256: string;
 	status: string;
 	error: string | null;
@@ -61,7 +63,7 @@ async function list(db: D1Database) {
 	const { results } = await db
 		.prepare(
 			`SELECT d.*, COALESCE(a.status, 'unanalyzed') AS status, a.error, a.attempts, a.updated_at AS updatedAt, a.result
-		${current} ORDER BY d.courseId, d.nodeId, d.materialId`,
+		${current} ORDER BY d.courseId, d.nodeId, d.materialId, d.kind`,
 		)
 		.bind(ANALYSIS_VERSION)
 		.all<AnalysisRow>();
@@ -101,12 +103,16 @@ async function enqueuePage(env: Env, source: keyof typeof rescheduleWhen, params
 	);
 }
 
-async function reanalyzeFile(env: Env, ids: Array<string>) {
+async function reanalyzeFile(env: Env, ids: Array<string>, params: URLSearchParams) {
 	const parsed = fileIds.safeParse(ids);
 	if (!parsed.success) {
 		return failure(400, "INVALID_FILE_ID");
 	}
-	const queued = await schedule(env, { source: "manual", ids: parsed.data });
+	const source = kind.safeParse(params.get("kind") ?? "material");
+	if (!source.success || params.getAll("kind").length > 1) {
+		return failure(400, "INVALID_PARAMETER");
+	}
+	const queued = await schedule(env, { source: "manual", ids: parsed.data, kind: source.data });
 	return queued ? success({ queued }, 202) : failure(404, "FILE_NOT_FOUND");
 }
 
@@ -124,7 +130,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 			return failure(405, "METHOD_NOT_ALLOWED", "POST");
 		}
 		if (file) {
-			return await reanalyzeFile(env, file.slice(1));
+			return await reanalyzeFile(env, file.slice(1), searchParams);
 		}
 		return source ? await enqueuePage(env, source, searchParams) : failure(404, "NOT_FOUND");
 	} catch (error) {

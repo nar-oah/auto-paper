@@ -4,7 +4,8 @@ export const ANALYSIS_VERSION = 1;
 export const downloaded = `
 	FROM materials m JOIN courses c ON c.id = m.course_id AND c.last_run_id = m.last_run_id
 	WHERE c.last_run_id = (SELECT id FROM sync_runs WHERE catalog_ready = 1 ORDER BY rowid DESC LIMIT 1)
-		AND m.status = 'downloaded' AND m.sha256 IS NOT NULL AND m.r2_key IS NOT NULL`;
+		AND m.status = 'downloaded' AND m.sha256 IS NOT NULL
+		AND (m.r2_key IS NOT NULL OR m.content IS NOT NULL)`;
 
 // A fresh reservation may belong to a different producer still inside sendBatch.
 // Only explicit send failures can be recovered immediately by sync or backfill.
@@ -25,15 +26,15 @@ export type Candidate = { sha256: string; previousTaskId: string | null };
 type Selection =
 	| { source: "sync"; hashes: Array<string> }
 	| { source: keyof typeof rescheduleWhen; files: Array<Candidate>; courseId: number | null }
-	| { source: "manual"; ids: [number, number, number] };
+	| { source: "manual"; ids: [number, number, number]; kind: "material" | "exam" | "work" };
 
 function candidates(selection: Selection) {
 	// Only the explicit single-file operation can force a replacement.
 	if (selection.source === "manual") {
 		return {
 			sql: `SELECT m.sha256, ?, ?, 'queued' ${downloaded}
-				AND m.course_id = ? AND m.node_id = ? AND m.id = ?`,
-			args: [crypto.randomUUID(), ...selection.ids],
+				AND m.course_id = ? AND m.node_id = ? AND m.id = ? AND m.kind = ?`,
+			args: [crypto.randomUUID(), ...selection.ids, selection.kind],
 			replace: "1",
 		};
 	}

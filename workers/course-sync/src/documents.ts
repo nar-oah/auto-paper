@@ -83,12 +83,17 @@ async function download(uploadPath: string, extension: Extension) {
 	}
 }
 
+export async function documentHash(bytes: Uint8Array) {
+	const digest = await crypto.subtle.digest('SHA-256', bytes);
+	const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+	return { digest, sha256 };
+}
+
 export async function storeDocument(bucket: R2Bucket, courseId: number, nodeId: number, material: Material, extension: Extension) {
 	const bytes = await download(material.uploadPath, extension).catch((error) => {
 		throw error instanceof SyncError ? error : new SyncError('DOWNLOAD_NETWORK', true);
 	});
-	const digest = await crypto.subtle.digest('SHA-256', bytes);
-	const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+	const { digest, sha256 } = await documentHash(bytes);
 	const key = `requirements/${courseId}/${nodeId}/${material.id}/${sha256}.${extension}`;
 	try {
 		if (!(await bucket.head(key))) {

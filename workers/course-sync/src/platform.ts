@@ -1,5 +1,6 @@
 import { CookieJar } from 'tough-cookie';
 import { z } from 'zod';
+import { assessmentPath, readPage, type Assessment, type AssessmentKind } from './assessment';
 import { SyncError } from './errors';
 
 const BASE_URL = 'https://canvards.taiskeji.com';
@@ -7,8 +8,15 @@ const integer = z.union([z.number(), z.string().regex(/^\d+$/).transform(Number)
 const id = integer.pipe(z.number().positive());
 const course = z.object({ id, name: z.string() });
 const courses = z.object({ list: z.array(course) });
-const node = course.extend({ tabFile: z.unknown() });
+const node = course.extend({ tabFile: z.unknown().optional(), tabExam: z.unknown().optional(), tabWork: z.unknown().optional() });
 const chapters = z.object({ list: z.array(z.object({ nodeList: z.array(node).nullish() })) });
+const assessmentList = z.object({
+	list: z.array(z.object({
+		id, title: z.string(), courseId: id.nullish(), nodeId: id.nullish(), url: z.string().nullish(),
+		flag: z.union([z.int(), z.string().regex(/^-?\d+$/).transform(Number).pipe(z.int())]).nullish(),
+	})),
+	pageInfo: z.object({ pageCount: integer }).nullish(),
+});
 const material = z.object({
 	id,
 	name: z.string(),
@@ -20,6 +28,7 @@ const page = z.object({
 	pageInfo: z.object({ pageCount: integer, page: id.optional(), pageSize: integer.optional(), recordsCount: integer.optional() }),
 });
 const envelope = z.object({
+	_code: z.unknown().optional(),
 	status: z.unknown().optional(),
 	msg: z.string().nullish(),
 	redirect: z.string().nullish(),
@@ -31,6 +40,7 @@ const recognition = z.object({
 const expired = /未登[录陆]|请(?:重新|先)?登[录陆]|(?:登[录陆]|会话|token).*(?:失效|过期|超时|无效|错误|expired|invalid)|(?:expired|invalid) token|not logged in/i;
 
 export type Course = z.infer<typeof course>;
+export type Source = Course & { kind: 'material' | AssessmentKind };
 export type Material = z.infer<typeof material>;
 export type Session = { token: string; jar: string };
 
@@ -59,6 +69,14 @@ function parse<T>(schema: z.ZodType<T>, data: unknown): T {
 	return result.data;
 }
 
+function checkResponse(data: unknown) {
+	const response = parse(envelope, data);
+	const { msg, status } = response;
+	if (expired.test(msg ?? '')) throw new SyncError('SESSION_EXPIRED');
+	if (status === false && /课程已(?:经)?结束/.test(msg ?? '')) throw new SyncError('COURSE_ENDED');
+	return response;
+}
+
 async function json(response: Response): Promise<unknown> {
 	try {
 		return await response.json();
@@ -82,20 +100,22 @@ export class Platform {
 		return { token: this.token, jar: JSON.stringify(this.jar.serializeSync()) };
 	}
 
-	private async request(path: string, fields?: Record<string, string>): Promise<Response> {
+	private async request(path: string, fields?: Record<string, string> | string, headers: Record<string, string> = {}): Promise<Response> {
 		const url = BASE_URL + path;
 		const cookie = this.jar.getCookieStringSync(url);
-		let body: FormData | undefined;
-		if (fields) {
+		let body: FormData | string | undefined;
+		if (typeof fields === 'string') body = fields;
+		else if (fields) {
 			body = new FormData();
 			for (const [key, value] of Object.entries(fields)) body.append(key, value);
 		}
 		// Do not forward credentials or session cookies to a redirect target.
 		const response = await fetch(url, {
 			method: body ? 'POST' : 'GET',
-			headers: cookie ? { Cookie: cookie } : {},
+			headers: cookie ? { ...headers, Cookie: cookie } : headers,
 			body,
 			redirect: 'manual',
+			cache: 'no-store',
 			signal: AbortSignal.timeout(15000),
 		}).catch(() => {
 			throw new SyncError('NETWORK', true);
@@ -185,9 +205,12 @@ export class Platform {
 		if (!this.token) throw new SyncError('SESSION_EXPIRED');
 		const response = await this.request(path, { platform: 'Android', version: '1.4.8', token: this.token, ...fields });
 		const data = await json(response);
-		const { result, msg, status } = parse(envelope, data);
-		if (expired.test(msg ?? '')) throw new SyncError('SESSION_EXPIRED');
-		if (status === false && /课程已(?:经)?结束/.test(msg ?? '')) throw new SyncError('COURSE_ENDED');
+		const { result, msg, status, _code } = checkResponse(data);
+		if ((path === '/api/node/exam.json' || path === '/api/node/work.json') &&
+			((status !== undefined && status !== true) || (_code !== undefined && _code !== 0 && _code !== '0'))) {
+			if (/未开始|未开放|未到.*时间/.test(msg ?? '')) throw new SyncError('ASSESSMENT_NOT_OPEN');
+			throw new SyncError('INVALID_RESPONSE');
+		}
 		return parse(schema, result ?? data);
 	}
 
@@ -195,14 +218,83 @@ export class Platform {
 		return (await this.api('/api/course/list.json', { type: '0' }, courses)).list;
 	}
 
-	async nodes(courseId: number): Promise<Course[]> {
+	async nodes(courseId: number): Promise<Source[]> {
 		const { list } = await this.api('/api/course/chapter.json', { courseId: String(courseId) }, chapters);
-		return list.flatMap(({ nodeList }) => (nodeList ?? []).filter((item) => item.tabFile === true).map(({ id, name }) => ({ id, name })));
+		const sources: Source[] = [];
+		for (const chapter of list) {
+			for (const { id, name, tabFile, tabExam, tabWork } of chapter.nodeList ?? []) {
+				if (tabFile === true) sources.push({ id, name, kind: 'material' });
+				if (tabExam === true) sources.push({ id, name, kind: 'exam' });
+				if (tabWork === true) sources.push({ id, name, kind: 'work' });
+			}
+		}
+		return sources;
 	}
 
 	async materials(nodeId: number, pageNumber: number): Promise<{ list: Material[]; pageCount: number }> {
 		const { list, pageInfo } = await this.api('/api/node/material.json', { nodeId: String(nodeId), page: String(pageNumber) }, page);
 		if (pageInfo.page !== undefined && pageInfo.page !== pageNumber) throw new SyncError('INVALID_RESPONSE');
 		return { list, pageCount: pageInfo.pageCount };
+	}
+
+	async assessments(kind: AssessmentKind, nodeId: number, courseId: number): Promise<Assessment[]> {
+		const { list, pageInfo } = await this.api('/api/node/' + kind + '.json', { nodeId: String(nodeId) }, assessmentList);
+		if (pageInfo && pageInfo.pageCount > 1) throw new SyncError('ASSESSMENT_PAGINATION');
+		return list.map((item) => {
+			if ((item.nodeId != null && item.nodeId !== nodeId) || (item.courseId != null && item.courseId !== courseId)) {
+				throw new SyncError('INVALID_RESPONSE');
+			}
+			// The link contains the paper ID, distinct from the row ID, and may also contain a token.
+			const ref = item.url ? URL.parse(item.url, BASE_URL)?.searchParams.get(kind + 'Id') : null;
+			return { id: item.id, name: item.title, kind, nodeId, courseId, flag: item.flag, assessmentId: id.safeParse(ref).data ?? null };
+		});
+	}
+
+	async assessmentContent(task: Assessment, onStart: (assessmentId: number) => Promise<void>): Promise<string> {
+		if (!this.token) throw new SyncError('SESSION_EXPIRED');
+		if (task.flag !== 0 && task.flag !== 1) throw new SyncError('ASSESSMENT_NOT_AVAILABLE');
+		if (!task.assessmentId) throw new SyncError('INVALID_RESPONSE');
+		const entry = new URL('/api/' + task.kind + '.json', BASE_URL);
+		entry.searchParams.set('nodeId', String(task.nodeId));
+		entry.searchParams.set(task.kind + 'Id', String(task.assessmentId));
+		entry.searchParams.set('token', this.token);
+		const detail = async (paperPath?: string) => {
+			const path = entry.pathname + entry.search;
+			const response = paperPath ? await this.request(paperPath) : task.kind === 'exam'
+				? await this.request(path, '{}', { 'Content-Type': 'application/json; charset=utf-8' })
+				: await this.request(path, {});
+			const body = await response.text().catch(() => { throw new SyncError('NETWORK', true); });
+			if (/^\s*[\[{]/.test(body)) {
+				checkResponse(await json(new Response(body)));
+				throw new SyncError('INVALID_RESPONSE');
+			}
+			return readPage(body, this.token);
+		};
+		const landing = await detail();
+		if (landing.content) return landing.content;
+		if (task.flag === 1) throw new SyncError('IN_PROGRESS_NO_PROMPT');
+		if (!landing.startHref) throw new SyncError('START_BUTTON_MISSING');
+		const start = assessmentPath(landing.startHref, entry, task, true);
+
+		// This GET changes school state. Never replay it after an ambiguous response.
+		await onStart(task.assessmentId);
+		const data = await this.request(start, undefined, {
+			Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest',
+		}).then(json).catch((error) => {
+			if (error instanceof SyncError && error.code === 'SESSION_EXPIRED') throw error;
+			throw new SyncError('START_OUTCOME_UNKNOWN');
+		});
+		const { status, _code, result } = checkResponse(data);
+		if (status !== true || (_code != null && _code !== 0 && _code !== '0')) {
+			throw new SyncError(status === false ? 'START_REJECTED' : 'START_OUTCOME_UNKNOWN');
+		}
+		const link = z.object({ url: z.string() }).safeParse(result).data?.url;
+		if (link?.trim()) {
+			const paper = await detail(assessmentPath(link, entry, task, false));
+			if (paper.content) return paper.content;
+		}
+		const paper = await detail();
+		if (!paper.content) throw new SyncError('PROMPT_NOT_FOUND');
+		return paper.content;
 	}
 }

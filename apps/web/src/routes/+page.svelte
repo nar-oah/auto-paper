@@ -84,7 +84,7 @@
 					name="target"
 					value="all"
 					disabled={busy || !data.courses?.some((course) => course.canAnalyze)}
-					title="只处理尚未分析、分析失败或未发现论文要求的文档"
+					title="只处理尚未分析、分析失败或未发现论文要求的资料"
 					class="w-full cursor-pointer rounded-lg bg-blue-600 px-3.5 py-2 text-sm text-white font-medium leading-5 shadow-sm transition-colors hover:bg-blue-700 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
 				>
 					{submitting === 'all' ? '正在提交…' : '重新分析全部课程'}
@@ -150,7 +150,7 @@
 							<div class="text-red-700">{data.analysisError}</div>
 						{/if}
 						{#if analyzing}
-							<span class="text-blue-700">正在分析文档，结果将自动刷新。</span>
+							<span class="text-blue-700">正在分析资料，结果将自动刷新。</span>
 						{/if}
 					</div>
 				</div>
@@ -207,7 +207,7 @@
 					</h2>
 					<p class="m-0 text-sm text-slate-500 leading-6">
 						{data.courses
-							? '同步后的课程、文档和论文要求将显示在这里。'
+							? '同步后的课程、资料和论文要求将显示在这里。'
 							: '暂时无法获取课程列表，请稍后刷新重试。'}
 					</p>
 				</section>

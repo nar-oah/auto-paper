@@ -7,25 +7,30 @@ import { ANALYSIS_VERSION, downloaded } from "./schedule";
 const messageSchema = z.strictObject({ taskId: z.uuid() });
 const deadLetterQueue = "auto-paper-requirement-analysis-dlq";
 
+type Job = { sha256: string } & (
+	| { fileKey: string; content: null }
+	| { fileKey: null; content: string }
+);
+
 async function claim(env: Env, taskId: string, attempt: number) {
 	// Drop obsolete jobs atomically with the claim. If this hash reappears later,
 	// the producer will be able to schedule it again.
-	const reference = `SELECT m.r2_key ${downloaded} AND m.sha256 = document_analyses.sha256 LIMIT 1`;
-	const [, claimed] = await env.DB.batch<{ sha256: string; fileKey: string }>([
+	const reference = `${downloaded} AND m.sha256 = document_analyses.sha256 LIMIT 1`;
+	const [, claimed] = await env.DB.batch<Job>([
 		env.DB.prepare(
 			`DELETE FROM document_analyses WHERE task_id = ? AND version = ?
-			AND status IN ('queued', 'running') AND NOT EXISTS (${reference})`,
+			AND status IN ('queued', 'running') AND NOT EXISTS (SELECT 1 ${reference})`,
 		).bind(taskId, ANALYSIS_VERSION),
 		env.DB.prepare(
 			`UPDATE document_analyses SET status = 'running', attempts = ?, model = ?, updated_at = CURRENT_TIMESTAMP
 			WHERE task_id = ? AND version = ? AND status IN ('queued', 'running') AND attempts < ?
-			RETURNING sha256, (${reference}) AS fileKey`,
+			RETURNING sha256, (SELECT m.r2_key ${reference}) AS fileKey, (SELECT m.content ${reference}) AS content`,
 		).bind(attempt, env.ANALYSIS_MODEL, taskId, ANALYSIS_VERSION, attempt),
 	]);
 	return claimed.results[0];
 }
 
-async function readText(bucket: R2Bucket, fileKey: string, sha256: string) {
+async function readFile(bucket: R2Bucket, fileKey: string) {
 	const file = await bucket.get(fileKey);
 	if (!file) {
 		throw new AnalysisError("FILE_NOT_FOUND", true);
@@ -34,10 +39,18 @@ async function readText(bucket: R2Bucket, fileKey: string, sha256: string) {
 		await file.body.cancel();
 		throw new AnalysisError("FILE_TOO_LARGE");
 	}
-	const bytes = await file.arrayBuffer();
+	return file.arrayBuffer();
+}
+
+async function readText(bucket: R2Bucket, { fileKey, content, sha256 }: Job) {
+	const bytes =
+		content === null ? await readFile(bucket, fileKey) : new TextEncoder().encode(content).buffer;
 	const digest = await crypto.subtle.digest("SHA-256", bytes);
 	if (Buffer.from(digest).toString("hex") !== sha256) {
 		throw new AnalysisError("HASH_MISMATCH");
+	}
+	if (content !== null) {
+		return content;
 	}
 	try {
 		return await extractText(bytes);
@@ -68,7 +81,7 @@ async function consume(env: Env, message: Message, deadLetter: boolean) {
 	const active = "WHERE task_id = ? AND status = 'running' AND attempts = ?";
 	let result;
 	try {
-		const text = await readText(env.FILES, job.fileKey, job.sha256);
+		const text = await readText(env.FILES, job);
 		result = await analyze(env, text);
 	} catch (error) {
 		const failure = error instanceof AnalysisError ? error : new AnalysisError("R2_READ", true);

@@ -44,6 +44,18 @@ async function material(bytes = docx, id = 3, courseId = 1) {
 	return { key, hash };
 }
 
+async function assessment(kind: "exam" | "work", content: string) {
+	const bytes = new TextEncoder().encode(content);
+	const hash = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+	await env.DB.prepare(
+		`INSERT INTO materials (course_id, node_id, node_name, id, name, kind, content, sha256, status, last_run_id)
+		 VALUES (1, 2, '期末', 3, '论文', ?, ?, ?, 'downloaded', 'run')`,
+	)
+		.bind(kind, content, hash)
+		.run();
+	return hash;
+}
+
 async function materials(count: number) {
 	await env.DB.prepare(`INSERT INTO materials (course_id, node_id, node_name, id, name, file_name, upload_path,
 		extension, r2_key, sha256, status, last_run_id)
@@ -247,6 +259,51 @@ it("shares a single validated result across identical attachments and ignores du
 	expect(JSON.stringify(rows)).not.toMatch(/private|requirements\/|taskId/);
 	expect((await s.schedule()).queued).toBe(0);
 	expect((await s.schedule("/analyses/retry")).queued).toBe(0);
+});
+
+it("sends assessment text directly to AI and shares retries across identical prompts", async () => {
+	const text = ["期末任务正文", ...requirement.titles, ...requirement.requirements].join("\n");
+	const hash = await assessment("exam", text);
+	await assessment("work", text);
+	const s = simulation();
+	expect(await publish(s.bindings, { source: "sync", hashes: [hash] })).toBe(1);
+	expect(s.pending).toEqual([{ taskId: expect.any(String) }]);
+	s.run.mockRejectedValueOnce(new Error("3036: quota"));
+	expect(await s.deliver()).toEqual([]);
+	expect((await s.schedule("/analyses/retry")).queued).toBe(1);
+	s.run.mockResolvedValueOnce({ response: { requirement: null } });
+	expect(await s.deliver()).toEqual([]);
+	expect((await s.schedule(course)).queued).toBe(1);
+	expect(await s.deliver()).toEqual([]);
+	expect(s.run).toHaveBeenCalledWith(
+		expect.any(String),
+		expect.objectContaining({ messages: [expect.any(Object), { role: "user", content: text }] }),
+		expect.any(Object),
+	);
+	const rows = await s.list();
+	expect(rows).toMatchObject([
+		{ kind: "exam", status: "succeeded", requirement },
+		{ kind: "work", status: "succeeded", requirement },
+	]);
+	expect(JSON.stringify(rows)).not.toContain("期末任务正文");
+});
+
+it("disambiguates manual requests and verifies assessment content before analysis", async () => {
+	await material();
+	await assessment("work", "期末论文");
+	const s = simulation();
+	expect((await s.request(reanalyze + "?kind=unknown")).status).toBe(400);
+	expect((await s.request(reanalyze + "?kind=work&kind=exam")).status).toBe(400);
+	expect((await s.request(reanalyze + "?kind=exam")).status).toBe(404);
+	expect((await s.schedule(reanalyze + "?kind=work")).queued).toBe(1);
+	await env.DB.prepare("UPDATE materials SET content = 'changed' WHERE kind = 'work'").run();
+	expect(await s.deliver()).toEqual([]);
+	expect(s.run).not.toHaveBeenCalled();
+	expect((await s.schedule(reanalyze)).queued).toBe(1);
+	expect(await s.list()).toMatchObject([
+		{ kind: "material", status: "queued" },
+		{ kind: "work", status: "failed", error: "HASH_MISMATCH" },
+	]);
 });
 
 it("prevents a running job and its dead letter from overwriting a manual replacement", async () => {

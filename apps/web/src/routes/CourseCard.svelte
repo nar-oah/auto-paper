@@ -73,10 +73,10 @@
 					<span class="text-slate-600">暂未获取论文要求</span>
 				{/if}
 			</h3>
-			<span class="text-xs text-slate-500">候选文档 {course.candidateCount}</span>
+			<span class="text-xs text-slate-500">候选资料 {course.candidateCount}</span>
 		</div>
 		{#if course.materials === null}
-			<p class="my-auto py-6 text-center text-sm text-red-700">文档列表加载失败，请刷新重试</p>
+			<p class="my-auto py-6 text-center text-sm text-red-700">资料列表加载失败，请刷新重试</p>
 		{:else if course.materials.length === 0}
 			<p class="my-auto flex items-center justify-center gap-2 py-7 text-sm text-slate-500">
 				<svg
@@ -93,11 +93,11 @@
 						d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"
 					/>
 				</svg>
-				暂无候选文档
+				暂无候选资料
 			</p>
 		{:else}
 			<ul class="my-2 list-none p-0">
-				{#each course.materials as file (`${file.nodeId}:${file.id}`)}
+				{#each course.materials as file (`${file.nodeId}:${file.kind}:${file.id}`)}
 					<li class="py-2.5">
 						<div class="flex items-center gap-3">
 							<svg
@@ -116,7 +116,7 @@
 								<path d="M17 1v6a2 2 0 0 0 2 2h6" fill="#C6DDFF" stroke="#ADC9FA" />
 								<rect y="12" width="18" height="15" rx="3" fill="#3775EA" />
 								<path
-									d="m4.5 16 2 7L9 16l2.5 7 2-7"
+									d={file.extension ? 'm4.5 16 2 7L9 16l2.5 7 2-7' : 'M4 17h10M4 21h7'}
 									stroke="white"
 									stroke-width="1.6"
 									stroke-linecap="round"
@@ -128,10 +128,10 @@
 								<div
 									class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 leading-4"
 								>
-									{file.extension.toUpperCase()}
+									{file.extension?.toUpperCase() ?? (file.kind === 'exam' ? '考试' : '作业')}
 									<span class="size-0.75 rounded-full bg-slate-300"></span>
 									{#if !file.downloaded}
-										<span class="text-red-700">下载失败</span>
+										<span class="text-red-700">{file.extension ? '下载失败' : '获取失败'}</span>
 									{:else if file.requirement}
 										<span class="text-emerald-700">已识别论文要求</span>
 									{:else if file.analysisStatus === 'succeeded'}
@@ -153,7 +153,7 @@
 									{/if}
 								</div>
 							</div>
-							{#if file.downloaded}
+							{#if file.downloaded && file.extension}
 								<a
 									href={resolve('/courses/[id]/materials/[nodeId]/[materialId]/file', {
 										id: String(course.id),
@@ -181,6 +181,14 @@
 								</a>
 							{/if}
 						</div>
+						{#if file.content}
+							<details class="mt-2 text-sm text-slate-700 leading-6 [overflow-wrap:anywhere]">
+								<summary class="cursor-pointer text-blue-700 focus-visible:outline-blue-600">
+									查看原文
+								</summary>
+								<p class="mb-0 mt-1 whitespace-pre-wrap">{file.content}</p>
+							</details>
+						{/if}
 						{#if file.requirement}
 							<RequirementDetails requirement={file.requirement} />
 						{/if}
@@ -212,7 +220,7 @@
 			name="target"
 			value={course.id}
 			disabled={busy || !course.canAnalyze}
-			title="只处理尚未分析、分析失败或未发现论文要求的文档"
+			title="只处理尚未分析、分析失败或未发现论文要求的资料"
 			class="ml-auto shrink-0 cursor-pointer rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-sm text-blue-700 font-medium leading-5 transition-colors hover:bg-blue-50 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
 		>
 			{submitting === String(course.id) ? '正在提交…' : '重新分析'}

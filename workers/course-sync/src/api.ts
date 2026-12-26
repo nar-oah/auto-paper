@@ -33,7 +33,7 @@ async function syncStatus(db: D1Database, id: string, errors: boolean) {
 	if (!errors) return success(run);
 
 	const rows = await db.prepare(`SELECT task_id AS taskId, course_id AS courseId, node_id AS nodeId,
-		material_id AS materialId, code, created_at AS createdAt FROM sync_errors WHERE run_id = ? ORDER BY rowid`)
+		material_id AS materialId, kind, code, created_at AS createdAt FROM sync_errors WHERE run_id = ? ORDER BY rowid`)
 		.bind(parsed.data).all();
 	return success(rows.results);
 }
@@ -53,8 +53,8 @@ async function materials(db: D1Database, id: string) {
 	const [course, rows] = await db.batch([
 		db.prepare(`SELECT id FROM courses WHERE id = ? AND last_run_id = ${currentCatalog}`).bind(parsed.data),
 		db.prepare(`SELECT m.id, m.course_id AS courseId, m.node_id AS nodeId, m.node_name AS nodeName,
-			m.name, m.file_name AS fileName, m.extension, m.sha256, m.size, m.status, m.synced_at AS syncedAt
-			${currentMaterials} ORDER BY m.node_id, m.id`).bind(parsed.data),
+			m.name, m.kind, m.file_name AS fileName, m.extension, m.content, m.sha256, m.size, m.status, m.synced_at AS syncedAt
+			${currentMaterials} ORDER BY m.node_id, m.id, m.kind`).bind(parsed.data),
 	]);
 	return course.results.length ? success(rows.results) : failure(404, 'COURSE_NOT_FOUND');
 }
@@ -63,7 +63,7 @@ async function download(env: Env, ids: string[]) {
 	const parsed = fileIds.safeParse(ids);
 	if (!parsed.success) return failure(400, 'INVALID_FILE_ID');
 	const file = await env.DB.prepare(`SELECT m.file_name, m.extension, m.r2_key ${currentMaterials}
-		AND m.node_id = ? AND m.id = ? AND m.status = 'downloaded'`)
+		AND m.node_id = ? AND m.id = ? AND m.kind = 'material' AND m.status = 'downloaded'`)
 		.bind(...parsed.data).first<{ file_name: string; extension: 'doc' | 'docx'; r2_key: string }>();
 	if (!file?.r2_key) return failure(404, 'FILE_NOT_FOUND');
 	const object = await env.FILES.get(file.r2_key);

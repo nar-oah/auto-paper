@@ -10,7 +10,10 @@ export type PaperRequirement = {
 	submissionTime: string | null;
 };
 
+export type MaterialKind = 'material' | 'exam' | 'work';
+
 type Analysis = {
+	kind: MaterialKind;
 	courseId: number;
 	nodeId: number;
 	materialId: number;
@@ -90,7 +93,10 @@ export async function loadAnalyses() {
 		const rows = await requestAnalysis<Analysis[]>(base);
 		if (!Array.isArray(rows)) throw new AnalysisError('INVALID_RESPONSE');
 		const byFile = new Map(
-			rows.map((row) => [`${row.courseId}:${row.nodeId}:${row.materialId}:${row.sha256}`, row])
+			rows.map((row) => [
+				`${row.courseId}:${row.nodeId}:${row.kind}:${row.materialId}:${row.sha256}`,
+				row
+			])
 		);
 		return { byFile, error: null };
 	} catch (error) {

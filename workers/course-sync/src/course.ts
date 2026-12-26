@@ -1,36 +1,40 @@
 import { schedule } from '../../requirement-analysis/src/schedule';
-import { storeDocument, wordExtension } from './documents';
+import type { Assessment } from './assessment';
+import { documentHash, storeDocument, wordExtension } from './documents';
 import { syncError, SyncError } from './errors';
-import { Platform, type Course, type Material } from './platform';
+import { Platform, type Material, type Source } from './platform';
 import { activeRevision, recordError, type Task } from './repository';
 import { seal, unseal } from './session';
 
 interface Cursor {
-	nodes?: Course[];
+	nodes?: Source[];
 	node: number;
 	page: number;
 	offset: number;
 	failed?: boolean;
 	renewed?: boolean;
-	pendingAnalysis?: { sha256: string; nodeId: number; materialId: number };
+	startedId?: number;
+	pendingAnalysis?: { sha256: string; nodeId: number; materialId: number; kind: Source['kind'] };
 }
 
+type Stored = { key?: string; content?: string; sha256: string; size: number };
+
 function materialRow(
-	db: D1Database, task: Task, node: Course, file: Material, extension: 'doc' | 'docx',
-	stored?: Awaited<ReturnType<typeof storeDocument>>,
+	db: D1Database, task: Task, node: Source, item: Material | Assessment, extension: 'doc' | 'docx' | null, stored?: Stored,
 ) {
+	const file = 'fileName' in item ? item : null;
 	return db.prepare(`
-		INSERT INTO materials (course_id, node_id, node_name, id, name, file_name, upload_path, extension,
-			r2_key, sha256, size, status, last_run_id)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${activeRevision}
-		ON CONFLICT (course_id, node_id, id) DO UPDATE SET
+		INSERT INTO materials (course_id, node_id, node_name, kind, id, name, file_name, upload_path, extension,
+			r2_key, content, sha256, size, status, last_run_id)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${activeRevision}
+		ON CONFLICT (course_id, node_id, kind, id) DO UPDATE SET
 			node_name = excluded.node_name, name = excluded.name, file_name = excluded.file_name,
 			upload_path = excluded.upload_path, extension = excluded.extension, r2_key = excluded.r2_key,
-			sha256 = excluded.sha256, size = excluded.size, status = excluded.status,
+			content = excluded.content, sha256 = excluded.sha256, size = excluded.size, status = excluded.status,
 			last_run_id = excluded.last_run_id, synced_at = CURRENT_TIMESTAMP
 	`).bind(
-		task.course_id, node.id, node.name, file.id, file.name, file.fileName, file.uploadPath, extension,
-		stored?.key ?? null, stored?.sha256 ?? null, stored?.size ?? null, stored ? 'downloaded' : 'failed', task.run_id,
+		task.course_id, node.id, node.name, node.kind ?? 'material', item.id, item.name, file?.fileName ?? null, file?.uploadPath ?? null, extension,
+		stored?.key ?? null, stored?.content ?? null, stored?.sha256 ?? null, stored?.size ?? null, stored ? 'downloaded' : 'failed', task.run_id,
 		task.id, task.revision,
 	);
 }
@@ -39,13 +43,28 @@ function materialRow(
 // Publication includes claiming an analysis, sending it and recording a failure in both services.
 const SCAN_BUDGET = 28;
 const ANALYSIS_COST = 4;
-const DOCUMENT_COST = 3 + 2 + 1 + ANALYSIS_COST; // GETs, R2, material row, publication
+// Before the material row and publication: 3 GETs + 2 R2 calls, or 4 school requests + a start checkpoint.
+const ITEM_COST = 5 + 1 + ANALYSIS_COST;
 
 async function scan(
 	env: Env, task: Task, platform: Platform, cursor: Cursor, writes: D1PreparedStatement[], lastAttempt: boolean,
 ): Promise<boolean> {
 	const courseId = task.course_id!;
 	let remaining = SCAN_BUDGET;
+	async function markStarted(assessmentId: number) {
+		// Persist before the state-changing GET, even if delivery is interrupted and the list still shows flag 0.
+		if (cursor.startedId === assessmentId) throw new SyncError('IN_PROGRESS_NO_PROMPT');
+		const result = await env.DB.prepare(`
+			UPDATE sync_tasks SET cursor = ? WHERE id = ? AND ${activeRevision}
+		`).bind(JSON.stringify({ ...cursor, startedId: assessmentId }), task.id, task.id, task.revision).run();
+		if (!result.meta.changes) throw new SyncError('TASK_CLOSED');
+		cursor.startedId = assessmentId;
+	}
+	function itemFailure(error: unknown) {
+		const failure = syncError(error);
+		if (failure.code === 'SESSION_EXPIRED' || failure.code === 'COURSE_ENDED' || (failure.retryable && !lastAttempt)) throw failure;
+		return failure.code;
+	}
 	async function publish(pending: NonNullable<Cursor['pendingAnalysis']>) {
 		try {
 			await schedule(env, { source: 'sync', hashes: [pending.sha256] });
@@ -54,7 +73,7 @@ async function scan(
 				cursor.pendingAnalysis = pending;
 				throw new SyncError('ANALYSIS_QUEUE_SEND', true);
 			}
-			writes.push(recordError(env.DB, task, 'ANALYSIS_QUEUE_SEND', pending.nodeId, pending.materialId));
+			writes.push(recordError(env.DB, task, 'ANALYSIS_QUEUE_SEND', pending.nodeId, pending.materialId, pending.kind));
 		}
 		delete cursor.pendingAnalysis;
 	}
@@ -67,36 +86,66 @@ async function scan(
 		remaining--;
 	}
 	while (cursor.node < cursor.nodes.length) {
-		if (remaining <= DOCUMENT_COST) return false;
 		const node = cursor.nodes[cursor.node];
-		const { list, pageCount } = await platform.materials(node.id, cursor.page);
+		const kind = node.kind ?? 'material'; // Older cursors only contain attachment nodes.
+		const assessment = kind !== 'material';
+		if (remaining <= ITEM_COST) return false;
 		remaining--;
-		while (cursor.offset < list.length) {
-			if (remaining < DOCUMENT_COST) return false;
-			const file = list[cursor.offset];
-			let extension: 'doc' | 'docx' | null = null;
-			let stored: Awaited<ReturnType<typeof storeDocument>> | undefined;
+		let list: (Material | Assessment)[];
+		let pageCount = 1;
+		if (assessment) {
 			try {
-				extension = wordExtension(file.fileName, file.uploadPath);
-				if (extension) {
-					remaining -= DOCUMENT_COST;
-					stored = await storeDocument(env.FILES, courseId, node.id, file, extension);
+				list = await platform.assessments(kind, node.id, courseId);
+			} catch (error) {
+				const code = itemFailure(error);
+				if (code !== 'ASSESSMENT_NOT_OPEN') {
+					writes.push(recordError(env.DB, task, code, node.id, null, kind));
+					cursor.failed = true;
+					remaining--;
+				}
+				list = [];
+			}
+		} else {
+			({ list, pageCount } = await platform.materials(node.id, cursor.page));
+		}
+		while (cursor.offset < list.length) {
+			if (remaining < ITEM_COST) return false;
+			const item = list[cursor.offset];
+			let extension: 'doc' | 'docx' | null = null;
+			let stored: Stored | undefined;
+			try {
+				if ('flag' in item) {
+					if (item.flag !== 0 && item.flag !== 1) {
+						cursor.offset++;
+						continue;
+					}
+					remaining -= ITEM_COST;
+					const content = await platform.assessmentContent(item, markStarted);
+					const bytes = new TextEncoder().encode(content);
+					const { sha256 } = await documentHash(bytes);
+					stored = { content, sha256, size: bytes.byteLength };
+				} else {
+					extension = wordExtension(item.fileName, item.uploadPath);
+					if (extension) {
+						remaining -= ITEM_COST;
+						stored = await storeDocument(env.FILES, courseId, node.id, item, extension);
+					}
 				}
 			} catch (error) {
-				const failure = syncError(error);
-				if (failure.retryable && !lastAttempt) throw failure;
-				writes.push(recordError(env.DB, task, failure.code, node.id, file.id));
-				if (!extension) remaining--;
-				if (extension || failure.code !== 'FILE_TYPE_UNKNOWN') cursor.failed = true;
+				const code = itemFailure(error);
+				writes.push(recordError(env.DB, task, code, node.id, item.id, kind));
+				if (!assessment && !extension) remaining--;
+				if (extension || code !== 'FILE_TYPE_UNKNOWN') cursor.failed = true;
 			}
 			// The independent analysis consumer may start as soon as the queue accepts the message.
-			if (extension) {
-				const result = await materialRow(env.DB, task, node, file, extension, stored).run();
+			if (assessment || extension) {
+				const result = await materialRow(env.DB, task, node, item, extension, stored).run();
 				if (!result.meta.changes) return true;
 			}
 			cursor.offset++;
-			if (stored) await publish({ sha256: stored.sha256, nodeId: node.id, materialId: file.id });
+			if (stored) await publish({ sha256: stored.sha256, nodeId: node.id, materialId: item.id, kind });
 		}
+		delete cursor.startedId;
 		cursor.offset = 0;
 		if (cursor.page < pageCount) cursor.page++;
 		else {

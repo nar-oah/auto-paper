@@ -69,15 +69,15 @@ describe('school API', () => {
 		expect(cookies).toEqual(['app=course', 'sid=renewed']);
 	});
 
-	it('keeps all and only strict tabFile matches across chapters and every item on each page', async () => {
+	it('keeps independent strict tab matches across chapters and every material on each page', async () => {
 		const { platform, http } = mockSchool();
 		const file = (id: number) => ({ id, name: '资料', fileName: '课件', uploadPath: 'https://s3.taiskeji.com/test.doc' });
 		const list = [
 			{ nodeList: null },
 			{ nodeList: [
-				{ id: 1, name: '封面', tabFile: true, tabVideo: true, tabExam: true },
-				{ id: 2, name: '课内练习', tabFile: 'true' },
-				{ id: 3, name: '论文要求', tabFile: false },
+				{ id: 1, name: '封面', tabFile: true, tabExam: true, tabWork: true },
+				{ id: 2, name: '课内练习', tabFile: 'true', tabExam: 1, tabWork: 'true' },
+				{ id: 3, name: '论文要求', tabExam: true },
 			] },
 			{ nodeList: [{ id: 4, name: '普通资料', tabFile: true, tabWork: true, tabVote: true }] },
 		];
@@ -87,7 +87,11 @@ describe('school API', () => {
 			.mockResolvedValueOnce(Response.json({ result: { list: [file(10), file(11)], pageInfo: { page: 1, pageCount: 2 } } }))
 			.mockResolvedValueOnce(Response.json({ result: { list: [file(12)], pageInfo: { page: '2', pageCount: '2' } } }));
 		await platform.login();
-		expect(await platform.nodes(9)).toEqual([{ id: 1, name: '封面' }, { id: 4, name: '普通资料' }]);
+		expect(await platform.nodes(9)).toEqual([
+			{ id: 1, name: '封面', kind: 'material' }, { id: 1, name: '封面', kind: 'exam' }, { id: 1, name: '封面', kind: 'work' },
+			{ id: 3, name: '论文要求', kind: 'exam' },
+			{ id: 4, name: '普通资料', kind: 'material' }, { id: 4, name: '普通资料', kind: 'work' },
+		]);
 		checkForm(http.mock.calls[2], '/api/course/chapter.json', { ...common, courseId: '9' });
 		expect(await platform.materials(1, 1)).toEqual({ list: [file(10), file(11)], pageCount: 2 });
 		expect(await platform.materials(1, 2)).toEqual({ list: [file(12)], pageCount: 2 });
@@ -213,5 +217,112 @@ describe('school API', () => {
 		await expect(platform.courses()).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
 		await expect(platform.courses()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 		await expect(platform.materials(1, 2)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+	});
+});
+
+describe('assessment content', () => {
+	const paper = () => new Response('<div class="topic-item"><form action="/submit"><div class="content">' +
+		'<p>写一篇&nbsp;论文</p>要求 &amp; 说明<br>正文 &#x6D4B;&#35797;<script>脚本</script><textarea>答案</textarea>' +
+		'</div><div>提交</div></form></div>');
+	const text = '写一篇 论文\n要求 & 说明\n正文 测试';
+
+	async function fixture(kind: 'exam' | 'work' = 'exam') {
+		const { platform, http } = mockSchool();
+		http.mockResolvedValueOnce(captcha()).mockResolvedValueOnce(loginResult());
+		await platform.login();
+		http.mockClear();
+		const [nodeId, assessmentId] = kind === 'exam' ? [1516722, 1009364] : [1516719, 1021232];
+		const task = { id: 88, name: '期末论文', kind, nodeId, courseId: 9, assessmentId, flag: 0 };
+		const path = '/api/' + kind;
+		const ids = 'nodeId=' + nodeId + '&' + kind + 'Id=' + assessmentId;
+		const entry = path + '.json?' + ids + '&token=abc%2B1';
+		const start = path + '/start.json?' + ids + '&courseId=9';
+		const landing = (href = start) => new Response('<a id="start-btn" href="' + href.replaceAll('&', '&amp;') + '">开始</a>',
+			{ headers: { 'Set-Cookie': 'sid=landing; Path=/' } });
+		return { platform, http, task, entry, start, landing, onStart: vi.fn() };
+	}
+
+	it.each(['exam', 'work'] as const)('uses the linked %s ID and updated cookies to read only the prompt', async (kind) => {
+		const { platform, http, task, entry, start, landing, onStart } = await fixture(kind);
+		const item = { id: task.id, title: task.name, nodeId: task.nodeId, flag: '0', url: entry + '&private=hidden' };
+		http.mockResolvedValueOnce(Response.json({ result: { list: [item] } }))
+			.mockResolvedValueOnce(landing())
+			.mockResolvedValueOnce(Response.json({ status: true, _code: '0', result: { url: entry + '&active=1' } },
+				{ headers: { 'Set-Cookie': 'sid=started; Path=/' } }))
+			.mockResolvedValueOnce(paper());
+		const tasks = await platform.assessments(kind, task.nodeId, task.courseId);
+		expect(tasks).toEqual([task]);
+		checkForm(http.mock.calls[0], '/api/node/' + kind + '.json', { ...common, nodeId: String(task.nodeId) });
+		expect(await platform.assessmentContent(tasks[0], onStart)).toBe(text);
+		expect(onStart).toHaveBeenCalledTimes(1);
+		expect(http.mock.calls.slice(1).map(([url, init]) => [url, init?.method, init?.redirect])).toEqual([
+			[base + entry, 'POST', 'manual'], [base + start, 'GET', 'manual'], [base + entry + '&active=1', 'GET', 'manual'],
+		]);
+		if (kind === 'work') checkForm(http.mock.calls[1], entry, {});
+		else {
+			expect(http.mock.calls[1][1]?.body).toBe('{}');
+			expect(new Headers(http.mock.calls[1][1]?.headers).get('Content-Type')).toContain('application/json');
+		}
+		const headers = new Headers(http.mock.calls[2][1]?.headers);
+		expect(headers.get('X-Requested-With')).toBe('XMLHttpRequest');
+		expect(headers.get('Cookie')).toContain('sid=landing');
+		expect(new Headers(http.mock.calls[3][1]?.headers).get('Cookie')).toContain('sid=started');
+	});
+
+	it('never starts a ready or active task, even when the active task still shows a start link', async () => {
+		const { platform, http, task, landing, onStart } = await fixture('work');
+		http.mockResolvedValueOnce(paper()).mockResolvedValueOnce(paper()).mockResolvedValueOnce(landing());
+		expect(await platform.assessmentContent(task, onStart)).toBe(text);
+		const active = { ...task, flag: 1 };
+		expect(await platform.assessmentContent(active, onStart)).toBe(text);
+		await expect(platform.assessmentContent(active, onStart)).rejects.toMatchObject({ code: 'IN_PROGRESS_NO_PROMPT' });
+		expect(onStart).not.toHaveBeenCalled();
+		expect(http).toHaveBeenCalledTimes(3);
+	});
+
+	it('rereads only the entry if the returned URL still shows the start link', async () => {
+		const { platform, http, task, entry, landing, onStart } = await fixture();
+		http.mockResolvedValueOnce(landing()).mockResolvedValueOnce(Response.json({ status: true, result: { url: entry } }))
+			.mockResolvedValueOnce(landing()).mockResolvedValueOnce(paper());
+		expect(await platform.assessmentContent(task, onStart)).toBe(text);
+		expect(http.mock.calls.map(([, init]) => init?.method)).toEqual(['POST', 'GET', 'GET', 'POST']);
+		expect(onStart).toHaveBeenCalledTimes(1);
+	});
+
+	it('rejects unsafe or mismatched navigation before following it', async () => {
+		const { platform, http, task, start, landing, onStart } = await fixture();
+		for (const href of ['https://other.invalid' + start, start + '&courseId=10', '/api/exam/submit']) {
+			http.mockResolvedValueOnce(landing(href));
+			await expect(platform.assessmentContent(task, onStart)).rejects.toMatchObject({ retryable: false });
+		}
+		expect(onStart).not.toHaveBeenCalled();
+		http.mockResolvedValueOnce(landing()).mockResolvedValueOnce(Response.json({ status: true, result: { url: start } }));
+		await expect(platform.assessmentContent(task, onStart)).rejects.toMatchObject({ code: 'INVALID_PAPER_URL' });
+		expect(http).toHaveBeenCalledTimes(5);
+	});
+
+	it('never retries an ambiguous or refused start', async () => {
+		const { platform, http, task, landing, onStart } = await fixture();
+		http.mockResolvedValueOnce(landing()).mockRejectedValueOnce(new Error('timeout'))
+			.mockResolvedValueOnce(landing()).mockResolvedValueOnce(Response.json({ status: false, _code: 9 }));
+		for (const code of ['START_OUTCOME_UNKNOWN', 'START_REJECTED']) {
+			await expect(platform.assessmentContent(task, onStart)).rejects.toMatchObject({ code, retryable: false });
+		}
+		expect(http).toHaveBeenCalledTimes(4);
+	});
+
+	it('distinguishes closed, expired and malformed lists and never guesses a missing paper ID', async () => {
+		const { platform, http, task, onStart } = await fixture();
+		http.mockResolvedValueOnce(Response.json({ status: false, msg: '考试未开放' }))
+			.mockResolvedValueOnce(Response.json({ msg: '请重新登录' }))
+			.mockResolvedValueOnce(Response.json({ status: true, _code: 7, result: { list: [] } }))
+			.mockResolvedValueOnce(Response.json({ result: { list: [], pageInfo: { pageCount: 2 } } }))
+			.mockResolvedValueOnce(Response.json({ result: { list: [{ id: 88, title: '期末论文', flag: 0 }] } }));
+		const list = () => platform.assessments(task.kind, task.nodeId, task.courseId);
+		for (const code of ['ASSESSMENT_NOT_OPEN', 'SESSION_EXPIRED', 'INVALID_RESPONSE', 'ASSESSMENT_PAGINATION']) {
+			await expect(list()).rejects.toMatchObject({ code });
+		}
+		await expect(platform.assessmentContent((await list())[0], onStart)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+		expect(http).toHaveBeenCalledTimes(5);
 	});
 });

@@ -1,6 +1,7 @@
 import { createExecutionContext, createMessageBatch, getQueueResult } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { processCourse } from '../src/course';
 import worker from '../src/index';
 import { finishTask, loadTask } from '../src/repository';
 
@@ -11,6 +12,12 @@ const file = (id: number, ext = 'docx') => ({
 	id, name: '文档', fileName: '资料', uploadPath: 'https://s3.taiskeji.com/' + id + '.' + ext,
 });
 const result = (list: unknown[], pageCount = 1) => Response.json({ result: { list, pageInfo: { pageCount } } });
+const exam = { id: 1516722, name: '期末', tabExam: true };
+const work = { id: 1516719, name: '作业', tabWork: true };
+const examTask = { id: 5, title: '考试论文', flag: 0, url: '/api/exam.json?examId=1009364&token=private' };
+const workTask = { id: 6, title: '作业论文', flag: '1', url: '/api/work.json?workId=1021232' };
+const landing = () => new Response('<a id="start-btn" href="/api/exam/start.json?nodeId=1516722&amp;examId=1009364">开始</a>');
+const prompt = () => new Response('<form><div class="content">写期末论文<br>参考<a href="https://s3.taiskeji.com/skip.doc">附件</a></div></form>');
 
 function simulation() {
 	const pending: Work[] = [];
@@ -27,6 +34,8 @@ function simulation() {
 		courses: () => result(links(1)),
 		chapters: (_id: number) => result([{ nodeList: [{ id: 3, name: '材料', tabFile: true }] }]),
 		page: (_id: number, _page: number) => result([file(5)]),
+		assessments: (nodeId: number) => result([nodeId === exam.id ? examTask : workTask]),
+		detail: (_url: URL) => prompt(),
 		download: (path: string): Response | Promise<Response> => new Response('content-' + path),
 		login: () => Response.json({ redirect: 'https://canvards.taiskeji.com/?token=mock-token' }),
 	};
@@ -38,12 +47,14 @@ function simulation() {
 		}
 		const form = init?.body as FormData;
 		if (url.pathname === '/user/login.json') return school.login();
+		if (/^\/api\/(exam|work)[./]/.test(url.pathname)) return school.detail(url);
 		if (new Headers(init?.headers).get('Cookie') !== 'sid=mock-session' || form.get('token') !== 'mock-token') {
 			throw new Error('lost test session');
 		}
 		if (url.pathname === '/api/course/list.json') return school.courses();
 		if (url.pathname === '/api/course/chapter.json') return school.chapters(Number(form.get('courseId')));
 		if (url.pathname === '/api/node/material.json') return school.page(Number(form.get('nodeId')), Number(form.get('page')));
+		if (/^\/api\/node\/(exam|work)\.json$/.test(url.pathname)) return school.assessments(Number(form.get('nodeId')));
 		throw new Error('unexpected request');
 	});
 	vi.stubGlobal('fetch', http);
@@ -78,6 +89,103 @@ function simulation() {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('course sync worker', () => {
+	it('stores prompt text in D1, shares analysis across tabs and retains the original Word download', async () => {
+		const s = simulation();
+		s.school.chapters = () => result([{ nodeList: [{ ...exam, tabFile: true }, work] }]);
+		const content = '写期末论文\n参考附件';
+		const bytes = new TextEncoder().encode(content);
+		const hash = 'f262c6ee31c30405dc2bd50f16c59066251512ee4cbda2c8aa64a7e08ca43784';
+		await s.start();
+		await s.deliver();
+		await s.deliver();
+		expect(s.pending).toMatchObject([{ revision: 1 }]); // Budget yields before the next source.
+		await s.drain();
+		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
+		expect(await (await s.request('/courses')).json()).toMatchObject({ data: [{ candidateCount: 3 }] });
+		const text = { status: 'downloaded', content, sha256: hash, size: bytes.byteLength, fileName: null, extension: null };
+		const materials = await (await s.request('/courses/1/materials')).json();
+		expect(materials).toMatchObject({ data: [
+			{ ...text, id: 6, kind: 'work', name: '作业论文' },
+			{ ...text, id: 5, kind: 'exam', name: '考试论文' },
+			{ id: 5, kind: 'material', extension: 'docx', content: null },
+		] });
+		expect(JSON.stringify(materials)).not.toMatch(/mock-token|private|taiskeji/);
+		expect((await env.FILES.list()).objects).toHaveLength(1);
+		expect(s.http.mock.calls.filter(([url]) => String(url).includes('s3.taiskeji.com'))).toHaveLength(1);
+		const original = await s.request('/courses/1/materials/1516722/5/file');
+		expect(new TextDecoder().decode(await original.arrayBuffer())).toBe('content-/5.docx');
+		expect((await s.request('/courses/1/materials/1516719/6/file')).status).toBe(404);
+		expect(s.sendAnalysis).toHaveBeenCalledTimes(2);
+		expect(await env.DB.prepare('SELECT status FROM document_analyses WHERE sha256 = ?').bind(hash).first('status')).toBe('queued');
+	});
+
+	it('skips closed tasks and retries publication without reopening the assessment', async () => {
+		const s = simulation();
+		s.school.chapters = () => result([{ nodeList: [work, exam] }]);
+		s.school.assessments = (nodeId) => nodeId === exam.id ? Response.json({ status: false, msg: '未开放' }) :
+			result([...[-1, 2, 3, 9, null].map((flag, id) => ({ ...workTask, id: id + 1, flag })), workTask]);
+		s.sendAnalysis.mockRejectedValueOnce(new Error('transient'));
+		await s.start();
+		await s.deliver();
+		const job = s.pending.shift()!;
+		expect(await s.deliver(job)).toMatchObject([{ delaySeconds: 5 }]);
+		const cursor = await env.DB.prepare("SELECT cursor FROM sync_tasks WHERE type = 'course'").first<string>('cursor');
+		expect(cursor).not.toMatch(/mock-token|写期末论文|workId/);
+		expect(await s.deliver(job, 2)).toEqual([]);
+		await s.drain();
+		expect(s.http.mock.calls.filter(([url]) => String(url).includes('/api/work.json'))).toHaveLength(1);
+		expect(s.sendAnalysis).toHaveBeenCalledTimes(2);
+		expect((await env.FILES.list()).objects).toHaveLength(0);
+		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
+	});
+
+	it('renews the session after a start without replaying it on a stale list, then scans the next source', async () => {
+		const s = simulation();
+		s.school.chapters = () => result([{ nodeList: [exam, work] }]);
+		let starts = 0;
+		s.school.detail = (url) => {
+			if (url.pathname === '/api/work.json') return prompt();
+			if (url.pathname === '/api/exam/start.json') {
+				starts++;
+				return Response.json({ status: true, result: { url: '/api/exam/index.json' } });
+			}
+			if (url.pathname === '/api/exam/index.json') return Response.json({ msg: '登录已失效' });
+			return landing();
+		};
+		const id = await s.start();
+		await s.drain();
+		expect(starts).toBe(1);
+		expect(s.run).toHaveBeenCalledTimes(2);
+		expect(await (await s.request('/sync/' + id + '/errors')).json()).toMatchObject({
+			data: [{ nodeId: exam.id, kind: 'exam', materialId: 5, code: 'IN_PROGRESS_NO_PROMPT' }, { code: 'MATERIAL_FAILURES' }],
+		});
+		expect(await (await s.request('/courses/1/materials')).json()).toMatchObject({ data: [
+			{ kind: 'work', status: 'downloaded' }, { kind: 'exam', status: 'failed', content: null },
+		] });
+		expect(s.sendAnalysis).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not replay a start after losing the delivery before its final cursor write', async () => {
+		const s = simulation();
+		s.school.chapters = () => result([{ nodeList: [exam] }]);
+		let starts = 0;
+		s.school.detail = (url) => {
+			if (url.pathname !== '/api/exam/start.json') return landing();
+			starts++;
+			throw new Error('response lost');
+		};
+		await s.start();
+		await s.deliver();
+		const job = s.pending[0];
+		const task = await loadTask(env.DB, job.taskId, job.revision);
+		await processCourse(s.bindings, task!, false); // Simulate losing the final D1 batch.
+		const saved = await loadTask(env.DB, job.taskId, job.revision);
+		expect(JSON.parse(saved!.cursor!)).toMatchObject({ node: 0, offset: 0, startedId: 1009364 });
+		await s.drain();
+		expect(starts).toBe(1);
+		expect(s.sendAnalysis).not.toHaveBeenCalled();
+	});
+
 	it('starts asynchronously, prevents overlapping runs, seals the session and ignores duplicate messages', async () => {
 		const s = simulation();
 		const id = await s.start();

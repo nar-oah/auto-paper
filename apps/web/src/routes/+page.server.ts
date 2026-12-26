@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import type { Actions, PageServerLoad } from './$types';
-import { loadAnalyses, needsAnalysis, reanalyze } from './analysis.server';
+import { loadAnalyses, needsAnalysis, reanalyze, type MaterialKind } from './analysis.server';
 
 export const actions = { reanalyze } satisfies Actions;
 
@@ -25,8 +25,10 @@ type Material = {
 	id: number;
 	nodeId: number;
 	name: string;
-	fileName: string;
-	extension: 'doc' | 'docx';
+	kind: MaterialKind;
+	fileName: string | null;
+	extension: 'doc' | 'docx' | null;
+	content: string | null;
 	status: 'downloaded' | 'failed';
 };
 
@@ -72,15 +74,19 @@ async function materials(course: Course, analyses: Analyses) {
 	if (course.candidateCount === 0) return [];
 	const files = await get<Material[]>(`/courses/${course.id}/materials`);
 	return (
-		files?.map(({ id, nodeId, name, fileName, extension, status, sha256 }) => {
+		files?.map(({ id, nodeId, name, kind, fileName, extension, content, status, sha256 }) => {
 			// The two Workers can observe different sync revisions during a refresh.
 			const downloaded = status === 'downloaded';
 			const result =
-				downloaded && sha256 ? analyses?.get(`${course.id}:${nodeId}:${id}:${sha256}`) : null;
+				downloaded && sha256
+					? analyses?.get(`${course.id}:${nodeId}:${kind}:${id}:${sha256}`)
+					: null;
 			return {
 				id,
 				nodeId,
-				name: name || fileName || `文档 ${id}`,
+				name: name || fileName || `资料 ${id}`,
+				kind,
+				content,
 				extension,
 				downloaded,
 				analysisStatus:
