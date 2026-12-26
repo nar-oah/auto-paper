@@ -261,3 +261,73 @@ it("checks Markdown bytes, individual image sizes and file counts", async () => 
 	}
 	expect(await keys()).toEqual([]);
 });
+
+it("requires visible body text outside headings, empty blocks and image descriptions", async () => {
+	for (const body of [
+		">",
+		"&nbsp;",
+		"&#8203;",
+		"\u200B\u200D",
+		"~~~ts\n~~~",
+		"## **子标题**",
+		"- **&nbsp;**",
+		"![图](./" + path + ")",
+	]) {
+		const response = await exports.default.fetch(
+			request(form("# **题**\n\n" + body, body.startsWith("!") ? [figure] : [])),
+		);
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({ error: { code: "INVALID_MARKDOWN" } });
+	}
+});
+
+it.each(["|列|\n|---|\n|值|", "> - **正文**", "~~~js\nconst value = 1;\n~~~"])(
+	"accepts visible text in Markdown blocks %#",
+	async (body) => {
+		expect((await exports.default.fetch(request(form("# 标题\n\n" + body)))).status).toBe(200);
+	},
+);
+
+it("rejects metadata names that collide with the manifest or disappear during import", async () => {
+	for (const name of [
+		"AGENTS.md",
+		"AGENTS.md.md",
+		"manifest.JSON.md",
+		"__MACOSX.md",
+		"._论文.md",
+	]) {
+		expect((await exports.default.fetch(request(form("# 题\n\n正文", [], name)))).status).toBe(400);
+	}
+	const hidden = form("# 题\n\n正文 ![图](./管理学原理/._图.png)", [new File([png], "._图.png")]);
+	expect((await exports.default.fetch(request(hidden))).status).toBe(400);
+});
+
+it("rejects truncated images, zero dimensions and empty image data, and accepts a complete JPEG", async () => {
+	// A 1 × 1 monochrome JPEG with a single scan.
+	const jpeg = Uint8Array.from(
+		atob(
+			"/9j/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAJgABAAAAAAAAAAAAAAAAAAAAABABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAAPwA//9k=",
+		),
+		(char) => char.charCodeAt(0),
+	);
+	const image = (file: File) =>
+		request(form("# 题\n\n正文 ![图](./管理学原理/" + file.name + ")", [file]));
+	for (const file of [
+		new File([png.slice(0, 16)], "图.png"),
+		new File([png.slice(0, -1)], "图.png"),
+		new File([png.slice().fill(0, 16, 20)], "图.png"),
+		new File([png.slice(0, 33), png.slice(-12)], "图.png"),
+		new File([new Uint8Array([255, 216, 255, 217])], "图.jpg"),
+		new File([jpeg.slice(0, -1)], "图.jpg"),
+		new File([jpeg.slice().fill(0, 76, 78)], "图.jpg"),
+		new File([jpeg.slice(0, -3), jpeg.slice(-2)], "图.jpg"),
+	]) {
+		const response = await exports.default.fetch(image(file));
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({ error: { code: "INVALID_IMAGE" } });
+	}
+	const response = await exports.default.fetch(
+		image(new File([jpeg], "图.JPEG", { type: "image/jpeg" })),
+	);
+	expect(response.status).toBe(200);
+});
