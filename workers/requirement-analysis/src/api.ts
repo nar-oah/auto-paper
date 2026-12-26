@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { documentAnalysis } from "./analysis";
-import { ANALYSIS_VERSION, downloaded, rescheduleWhen, schedule } from "@auto-paper/analysis-schedule";
+import {
+	ANALYSIS_VERSION,
+	downloaded,
+	rescheduleWhen,
+	schedule,
+} from "@auto-paper/analysis-schedule";
 import type { Candidate } from "@auto-paper/analysis-schedule";
 
 const id = z

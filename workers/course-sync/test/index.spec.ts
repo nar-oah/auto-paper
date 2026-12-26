@@ -1,178 +1,262 @@
-import { createExecutionContext, createMessageBatch, getQueueResult } from 'cloudflare:test';
-import { env } from 'cloudflare:workers';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { processCourse } from '../src/course';
-import worker from '../src/index';
-import { finishTask, loadTask } from '../src/repository';
+import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { processCourse } from "../src/course";
+import worker from "../src/index";
+import { finishTask, loadTask } from "../src/repository";
 
 type Work = { taskId: string; revision: number };
-const queueName = 'auto-paper-course-sync';
-const links = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: '测试' + (i + 1) }));
-const file = (id: number, ext = 'docx') => ({
-	id, name: '文档', fileName: '资料', uploadPath: 'https://s3.taiskeji.com/' + id + '.' + ext,
+const queueName = "auto-paper-course-sync";
+const links = (n: number) =>
+	Array.from({ length: n }, (_, i) => ({ id: i + 1, name: "测试" + (i + 1) }));
+const file = (id: number, ext = "docx") => ({
+	id,
+	name: "文档",
+	fileName: "资料",
+	uploadPath: "https://s3.taiskeji.com/" + id + "." + ext,
 });
-const result = (list: unknown[], pageCount = 1) => Response.json({ result: { list, pageInfo: { pageCount } } });
-const exam = { id: 1516722, name: '期末', tabExam: true };
-const work = { id: 1516719, name: '作业', tabWork: true };
-const examTask = { id: 5, title: '考试论文', flag: 0, url: '/api/exam.json?examId=1009364&token=private' };
-const workTask = { id: 6, title: '作业论文', flag: '1', url: '/api/work.json?workId=1021232' };
-const landing = () => new Response('<a id="start-btn" href="/api/exam/start.json?nodeId=1516722&amp;examId=1009364">开始</a>');
-const prompt = () => new Response('<form><div class="content">写期末论文<br>参考<a href="https://s3.taiskeji.com/skip.doc">附件</a></div></form>');
+const result = (list: Array<unknown>, pageCount = 1) =>
+	Response.json({ result: { list, pageInfo: { pageCount } } });
+const exam = { id: 1_516_722, name: "期末", tabExam: true };
+const work = { id: 1_516_719, name: "作业", tabWork: true };
+const examTask = {
+	id: 5,
+	title: "考试论文",
+	flag: 0,
+	url: "/api/exam.json?examId=1009364&token=private",
+};
+const workTask = { id: 6, title: "作业论文", flag: "1", url: "/api/work.json?workId=1021232" };
+const landing = () =>
+	new Response(
+		'<a id="start-btn" href="/api/exam/start.json?nodeId=1516722&amp;examId=1009364">开始</a>',
+	);
+const prompt = () =>
+	new Response(
+		'<form><div class="content">写期末论文<br>参考<a href="https://s3.taiskeji.com/skip.doc">附件</a></div></form>',
+	);
 
 function simulation() {
-	const pending: Work[] = [];
-	const send = vi.fn(async (body: Work) => { pending.push(body); });
-	const sendBatch = vi.fn(async (items: { body: Work }[]) => { pending.push(...items.map(({ body }) => body)); });
-	const sendAnalysis = vi.fn(async (_items: { body: { taskId: string } }[]) => {});
-	const run = vi.fn(async () => ({ choices: [{ message: { content: 'a1B2' }, finish_reason: 'stop' }] }));
+	const pending: Array<Work> = [];
+	const send = vi.fn(async (body: Work) => {
+		pending.push(body);
+	});
+	const sendBatch = vi.fn(async (items: Array<{ body: Work }>) => {
+		pending.push(...items.map(({ body }) => body));
+	});
+	const sendAnalysis = vi.fn(async (_items: Array<{ body: { taskId: string } }>) => {});
+	const run = vi.fn(async () => ({
+		choices: [{ message: { content: "a1B2" }, finish_reason: "stop" }],
+	}));
 	const bindings = {
-		...env, STUDENT_ID: 'test-user', STUDENT_PASSWORD: 'test-password', SESSION_KEY: crypto.randomUUID(),
-		SYNC_QUEUE: { send, sendBatch }, ANALYSIS_QUEUE: { sendBatch: sendAnalysis }, AI: { run },
+		...env,
+		STUDENT_ID: "test-user",
+		STUDENT_PASSWORD: "test-password",
+		SESSION_KEY: crypto.randomUUID(),
+		SYNC_QUEUE: { send, sendBatch },
+		ANALYSIS_QUEUE: { sendBatch: sendAnalysis },
+		AI: { run },
 	} as unknown as Env;
 
 	const school = {
 		courses: () => result(links(1)),
-		chapters: (_id: number) => result([{ nodeList: [{ id: 3, name: '材料', tabFile: true }] }]),
+		chapters: (_id: number) => result([{ nodeList: [{ id: 3, name: "材料", tabFile: true }] }]),
 		page: (_id: number, _page: number) => result([file(5)]),
 		assessments: (nodeId: number) => result([nodeId === exam.id ? examTask : workTask]),
 		detail: (_url: URL) => prompt(),
-		download: (path: string): Response | Promise<Response> => new Response('content-' + path),
-		login: () => Response.json({ redirect: 'https://canvards.taiskeji.com/?token=mock-token' }),
+		download: (path: string): Response | Promise<Response> => new Response("content-" + path),
+		login: () => Response.json({ redirect: "https://canvards.taiskeji.com/?token=mock-token" }),
 	};
 	const http = vi.fn<typeof fetch>(async (input, init) => {
 		const url = new URL(String(input));
-		if (url.host === 's3.taiskeji.com') return school.download(url.pathname);
-		if (url.pathname === '/service/code') {
-			return new Response('png', { headers: { 'Content-Type': 'image/png', 'Set-Cookie': 'sid=mock-session; Path=/' } });
+		if (url.host === "s3.taiskeji.com") {return school.download(url.pathname);}
+		if (url.pathname === "/service/code") {
+			return new Response("png", {
+				headers: { "Content-Type": "image/png", "Set-Cookie": "sid=mock-session; Path=/" },
+			});
 		}
 		const form = init?.body as FormData;
-		if (url.pathname === '/user/login.json') return school.login();
-		if (/^\/api\/(exam|work)[./]/.test(url.pathname)) return school.detail(url);
-		if (new Headers(init?.headers).get('Cookie') !== 'sid=mock-session' || form.get('token') !== 'mock-token') {
-			throw new Error('lost test session');
+		if (url.pathname === "/user/login.json") {return school.login();}
+		if (/^\/api\/(exam|work)[./]/.test(url.pathname)) {return school.detail(url);}
+		if (
+			new Headers(init?.headers).get("Cookie") !== "sid=mock-session" ||
+			form.get("token") !== "mock-token"
+		) {
+			throw new Error("lost test session");
 		}
-		if (url.pathname === '/api/course/list.json') return school.courses();
-		if (url.pathname === '/api/course/chapter.json') return school.chapters(Number(form.get('courseId')));
-		if (url.pathname === '/api/node/material.json') return school.page(Number(form.get('nodeId')), Number(form.get('page')));
-		if (/^\/api\/node\/(exam|work)\.json$/.test(url.pathname)) return school.assessments(Number(form.get('nodeId')));
-		throw new Error('unexpected request');
+		if (url.pathname === "/api/course/list.json") {return school.courses();}
+		if (url.pathname === "/api/course/chapter.json")
+			{return school.chapters(Number(form.get("courseId")));}
+		if (url.pathname === "/api/node/material.json")
+			{return school.page(Number(form.get("nodeId")), Number(form.get("page")));}
+		if (/^\/api\/node\/(exam|work)\.json$/.test(url.pathname))
+			{return school.assessments(Number(form.get("nodeId")));}
+		throw new Error("unexpected request");
 	});
-	vi.stubGlobal('fetch', http);
+	vi.stubGlobal("fetch", http);
 
-	const request = (path: string, method = 'GET') => worker.fetch(new Request('https://internal' + path, { method }), bindings);
+	const request = (path: string, method = "GET") =>
+		worker.fetch(new Request("https://internal" + path, { method }), bindings);
 	async function start() {
-		const response = await request('/sync', 'POST');
+		const response = await request("/sync", "POST");
 		expect(response.status).toBe(202);
 		return (await response.json<{ data: { id: string } }>()).data.id;
 	}
 	async function deliver(body = pending.shift()!, attempts = 1, dlq = false) {
 		expect(body).toBeDefined();
-		expect(Object.keys(body).sort()).toEqual(['revision', 'taskId']);
-		const batch = createMessageBatch(queueName + (dlq ? '-dlq' : ''), [
+		expect(Object.keys(body).sort()).toEqual(["revision", "taskId"]);
+		const batch = createMessageBatch(queueName + (dlq ? "-dlq" : ""), [
 			{ id: crypto.randomUUID(), attempts, body, timestamp: new Date() },
 		]);
 		const ctx = createExecutionContext();
-		const retry = vi.spyOn(batch.messages[0], 'retry');
+		const retry = vi.spyOn(batch.messages[0], "retry");
 		await worker.queue(batch, bindings);
 		const { retryMessages } = await getQueueResult(batch, ctx);
 		// The Vitest helper reports only message IDs. Inspect the actual retry options too.
 		return retryMessages.map(({ msgId }) => ({ msgId, ...retry.mock.calls[0][0] }));
 	}
 	async function drain() {
-		for (let i = 0; pending.length && i < 60; i++) expect(await deliver()).toEqual([]);
+		for (let i = 0; pending.length && i < 60; i++) {expect(await deliver()).toEqual([]);}
 		expect(pending).toHaveLength(0);
 	}
-	const latest = async () => (await request('/sync/latest')).json();
-	return { bindings, pending, request, start, deliver, drain, latest, school, http, run, send, sendBatch, sendAnalysis };
+	const latest = async () => (await request("/sync/latest")).json();
+	return {
+		bindings,
+		pending,
+		request,
+		start,
+		deliver,
+		drain,
+		latest,
+		school,
+		http,
+		run,
+		send,
+		sendBatch,
+		sendAnalysis,
+	};
 }
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
 
-describe('course sync worker', () => {
-	it('stores prompt text in D1, shares analysis across tabs and retains the original Word download', async () => {
+describe("course sync worker", () => {
+	it("stores prompt text in D1, shares analysis across tabs and retains the original Word download", async () => {
 		const s = simulation();
 		s.school.chapters = () => result([{ nodeList: [{ ...exam, tabFile: true }, work] }]);
-		const content = '写期末论文\n参考附件';
+		const content = "写期末论文\n参考附件";
 		const bytes = new TextEncoder().encode(content);
-		const hash = 'f262c6ee31c30405dc2bd50f16c59066251512ee4cbda2c8aa64a7e08ca43784';
+		const hash = "f262c6ee31c30405dc2bd50f16c59066251512ee4cbda2c8aa64a7e08ca43784";
 		await s.start();
 		await s.deliver();
 		await s.deliver();
 		expect(s.pending).toMatchObject([{ revision: 1 }]); // Budget yields before the next source.
 		await s.drain();
-		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
-		expect(await (await s.request('/courses')).json()).toMatchObject({ data: [{ candidateCount: 3 }] });
-		const text = { status: 'downloaded', content, sha256: hash, size: bytes.byteLength, fileName: null, extension: null };
-		const materials = await (await s.request('/courses/1/materials')).json();
-		expect(materials).toMatchObject({ data: [
-			{ ...text, id: 6, kind: 'work', name: '作业论文' },
-			{ ...text, id: 5, kind: 'exam', name: '考试论文' },
-			{ id: 5, kind: 'material', extension: 'docx', content: null },
-		] });
+		expect(await s.latest()).toMatchObject({ data: { status: "succeeded" } });
+		expect(await (await s.request("/courses")).json()).toMatchObject({
+			data: [{ candidateCount: 3 }],
+		});
+		const text = {
+			status: "downloaded",
+			content,
+			sha256: hash,
+			size: bytes.byteLength,
+			fileName: null,
+			extension: null,
+		};
+		const materials = await (await s.request("/courses/1/materials")).json();
+		expect(materials).toMatchObject({
+			data: [
+				{ ...text, id: 6, kind: "work", name: "作业论文" },
+				{ ...text, id: 5, kind: "exam", name: "考试论文" },
+				{ id: 5, kind: "material", extension: "docx", content: null },
+			],
+		});
 		expect(JSON.stringify(materials)).not.toMatch(/mock-token|private|taiskeji/);
 		expect((await env.FILES.list()).objects).toHaveLength(1);
-		expect(s.http.mock.calls.filter(([url]) => String(url).includes('s3.taiskeji.com'))).toHaveLength(1);
-		const original = await s.request('/courses/1/materials/1516722/5/file');
-		expect(new TextDecoder().decode(await original.arrayBuffer())).toBe('content-/5.docx');
-		expect((await s.request('/courses/1/materials/1516719/6/file')).status).toBe(404);
+		expect(
+			s.http.mock.calls.filter(([url]) => String(url).includes("s3.taiskeji.com")),
+		).toHaveLength(1);
+		const original = await s.request("/courses/1/materials/1516722/5/file");
+		expect(new TextDecoder().decode(await original.arrayBuffer())).toBe("content-/5.docx");
+		expect((await s.request("/courses/1/materials/1516719/6/file")).status).toBe(404);
 		expect(s.sendAnalysis).toHaveBeenCalledTimes(2);
-		expect(await env.DB.prepare('SELECT status FROM document_analyses WHERE sha256 = ?').bind(hash).first('status')).toBe('queued');
+		expect(
+			await env.DB.prepare("SELECT status FROM document_analyses WHERE sha256 = ?")
+				.bind(hash)
+				.first("status"),
+		).toBe("queued");
 	});
 
-	it('skips closed tasks and retries publication without reopening the assessment', async () => {
+	it("skips closed tasks and retries publication without reopening the assessment", async () => {
 		const s = simulation();
 		s.school.chapters = () => result([{ nodeList: [work, exam] }]);
-		s.school.assessments = (nodeId) => nodeId === exam.id ? Response.json({ status: false, msg: '未开放' }) :
-			result([...[-1, 2, 3, 9, null].map((flag, id) => ({ ...workTask, id: id + 1, flag })), workTask]);
-		s.sendAnalysis.mockRejectedValueOnce(new Error('transient'));
+		s.school.assessments = (nodeId) =>
+			nodeId === exam.id
+				? Response.json({ status: false, msg: "未开放" })
+				: result([
+						...[-1, 2, 3, 9, null].map((flag, id) => ({ ...workTask, id: id + 1, flag })),
+						workTask,
+					]);
+		s.sendAnalysis.mockRejectedValueOnce(new Error("transient"));
 		await s.start();
 		await s.deliver();
 		const job = s.pending.shift()!;
 		expect(await s.deliver(job)).toMatchObject([{ delaySeconds: 5 }]);
-		const cursor = await env.DB.prepare("SELECT cursor FROM sync_tasks WHERE type = 'course'").first<string>('cursor');
+		const cursor = await env.DB.prepare(
+			"SELECT cursor FROM sync_tasks WHERE type = 'course'",
+		).first<string>("cursor");
 		expect(cursor).not.toMatch(/mock-token|写期末论文|workId/);
 		expect(await s.deliver(job, 2)).toEqual([]);
 		await s.drain();
-		expect(s.http.mock.calls.filter(([url]) => String(url).includes('/api/work.json'))).toHaveLength(1);
+		expect(
+			s.http.mock.calls.filter(([url]) => String(url).includes("/api/work.json")),
+		).toHaveLength(1);
 		expect(s.sendAnalysis).toHaveBeenCalledTimes(2);
 		expect((await env.FILES.list()).objects).toHaveLength(0);
-		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
+		expect(await s.latest()).toMatchObject({ data: { status: "succeeded" } });
 	});
 
-	it('renews the session after a start without replaying it on a stale list, then scans the next source', async () => {
+	it("renews the session after a start without replaying it on a stale list, then scans the next source", async () => {
 		const s = simulation();
 		s.school.chapters = () => result([{ nodeList: [exam, work] }]);
 		let starts = 0;
 		s.school.detail = (url) => {
-			if (url.pathname === '/api/work.json') return prompt();
-			if (url.pathname === '/api/exam/start.json') {
+			if (url.pathname === "/api/work.json") {return prompt();}
+			if (url.pathname === "/api/exam/start.json") {
 				starts++;
-				return Response.json({ status: true, result: { url: '/api/exam/index.json' } });
+				return Response.json({ status: true, result: { url: "/api/exam/index.json" } });
 			}
-			if (url.pathname === '/api/exam/index.json') return Response.json({ msg: '登录已失效' });
+			if (url.pathname === "/api/exam/index.json") {return Response.json({ msg: "登录已失效" });}
 			return landing();
 		};
 		const id = await s.start();
 		await s.drain();
 		expect(starts).toBe(1);
 		expect(s.run).toHaveBeenCalledTimes(2);
-		expect(await (await s.request('/sync/' + id + '/errors')).json()).toMatchObject({
-			data: [{ nodeId: exam.id, kind: 'exam', materialId: 5, code: 'IN_PROGRESS_NO_PROMPT' }, { code: 'MATERIAL_FAILURES' }],
+		expect(await (await s.request("/sync/" + id + "/errors")).json()).toMatchObject({
+			data: [
+				{ nodeId: exam.id, kind: "exam", materialId: 5, code: "IN_PROGRESS_NO_PROMPT" },
+				{ code: "MATERIAL_FAILURES" },
+			],
 		});
-		expect(await (await s.request('/courses/1/materials')).json()).toMatchObject({ data: [
-			{ kind: 'work', status: 'downloaded' }, { kind: 'exam', status: 'failed', content: null },
-		] });
+		expect(await (await s.request("/courses/1/materials")).json()).toMatchObject({
+			data: [
+				{ kind: "work", status: "downloaded" },
+				{ kind: "exam", status: "failed", content: null },
+			],
+		});
 		expect(s.sendAnalysis).toHaveBeenCalledTimes(1);
 	});
 
-	it('does not replay a start after losing the delivery before its final cursor write', async () => {
+	it("does not replay a start after losing the delivery before its final cursor write", async () => {
 		const s = simulation();
 		s.school.chapters = () => result([{ nodeList: [exam] }]);
 		let starts = 0;
 		s.school.detail = (url) => {
-			if (url.pathname !== '/api/exam/start.json') return landing();
+			if (url.pathname !== "/api/exam/start.json") {return landing();}
 			starts++;
-			throw new Error('response lost');
+			throw new Error("response lost");
 		};
 		await s.start();
 		await s.deliver();
@@ -180,17 +264,17 @@ describe('course sync worker', () => {
 		const task = await loadTask(env.DB, job.taskId, job.revision);
 		await processCourse(s.bindings, task!, false); // Simulate losing the final D1 batch.
 		const saved = await loadTask(env.DB, job.taskId, job.revision);
-		expect(JSON.parse(saved!.cursor!)).toMatchObject({ node: 0, offset: 0, startedId: 1009364 });
+		expect(JSON.parse(saved!.cursor!)).toMatchObject({ node: 0, offset: 0, startedId: 1_009_364 });
 		await s.drain();
 		expect(starts).toBe(1);
 		expect(s.sendAnalysis).not.toHaveBeenCalled();
 	});
 
-	it('starts asynchronously, prevents overlapping runs, seals the session and ignores duplicate messages', async () => {
+	it("starts asynchronously, prevents overlapping runs, seals the session and ignores duplicate messages", async () => {
 		const s = simulation();
 		const id = await s.start();
 		expect(s.http).not.toHaveBeenCalled();
-		const busy = await s.request('/sync', 'POST');
+		const busy = await s.request("/sync", "POST");
 		expect(busy.status).toBe(409);
 		expect(await busy.json()).toMatchObject({ error: { id } });
 		expect(s.pending).toHaveLength(1);
@@ -198,7 +282,7 @@ describe('course sync worker', () => {
 		expect(await s.deliver()).toEqual([]);
 		await s.deliver(discover);
 		expect(s.pending).toHaveLength(1);
-		const session = await env.DB.prepare('SELECT session FROM sync_runs').first<string>('session');
+		const session = await env.DB.prepare("SELECT session FROM sync_runs").first<string>("session");
 		expect(session).toBeTruthy();
 		expect(session).not.toMatch(/mock-token|mock-session|test-password/);
 		const task = s.pending[0];
@@ -206,23 +290,34 @@ describe('course sync worker', () => {
 		await s.deliver(task);
 		await s.deliver(task, 1, true);
 		expect(s.http).toHaveBeenCalledTimes(6);
-		expect(await s.latest()).toMatchObject({ data: { id, status: 'succeeded', processedCourses: 1, succeededCourses: 1 } });
-		expect(await env.DB.prepare('SELECT session FROM sync_runs').first('session')).toBeNull();
-		expect(new TextDecoder().decode(await (await s.request('/courses/1/materials/3/5/file')).arrayBuffer())).toBe('content-/5.docx');
+		expect(await s.latest()).toMatchObject({
+			data: { id, status: "succeeded", processedCourses: 1, succeededCourses: 1 },
+		});
+		expect(await env.DB.prepare("SELECT session FROM sync_runs").first("session")).toBeNull();
+		expect(
+			new TextDecoder().decode(
+				await (await s.request("/courses/1/materials/3/5/file")).arrayBuffer(),
+			),
+		).toBe("content-/5.docx");
 	});
 
-	it('continues inside a page, fetches all pages and nodes, and discards stale continuations', async () => {
+	it("continues inside a page, fetches all pages and nodes, and discards stale continuations", async () => {
 		const s = simulation();
-		s.school.chapters = () => result([{ nodeList: null }, { nodeList: links(25).map((node) => ({ ...node, tabFile: true })) }]);
+		s.school.chapters = () =>
+			result([
+				{ nodeList: null },
+				{ nodeList: links(25).map((node) => ({ ...node, tabFile: true })) },
+			]);
 		s.school.page = (node, page) => {
-			if (node === 1 && page === 1) return result([file(8, 'pdf'), ...links(8).map(({ id }) => file(id))], 2);
-			if (node === 1) return result([file(9, 'DOC')], 2);
+			if (node === 1 && page === 1)
+				{return result([file(8, "pdf"), ...links(8).map(({ id }) => file(id))], 2);}
+			if (node === 1) {return result([file(9, "DOC")], 2);}
 			return result(node === 25 ? [file(10)] : []);
 		};
-		const fetched: string[] = [];
+		const fetched: Array<string> = [];
 		s.school.download = (path) => {
 			fetched.push(path);
-			return new Response('sample');
+			return new Response("sample");
 		};
 		await s.start();
 		await s.deliver();
@@ -235,209 +330,258 @@ describe('course sync worker', () => {
 		await s.drain();
 		expect(fetched).toHaveLength(10);
 		expect(new Set(fetched).size).toBe(10);
-		expect(fetched).toContain('/9.DOC');
-		expect(fetched).toContain('/10.docx');
+		expect(fetched).toContain("/9.DOC");
+		expect(fetched).toContain("/10.docx");
 		expect(s.sendAnalysis).toHaveBeenCalledTimes(1); // Ten attachments with identical bytes.
-		expect(await (await s.request('/courses')).json()).toMatchObject({ data: [{ candidateCount: 10, syncStatus: 'succeeded' }] });
+		expect(await (await s.request("/courses")).json()).toMatchObject({
+			data: [{ candidateCount: 10, syncStatus: "succeeded" }],
+		});
 	});
 
-	it('re-downloads a stable material ID, deduplicates unchanged content and replaces changed metadata', async () => {
+	it("re-downloads a stable material ID, deduplicates unchanged content and replaces changed metadata", async () => {
 		const s = simulation();
-		const visible: unknown[] = [];
+		const visible: Array<unknown> = [];
 		s.sendAnalysis.mockImplementation(async ([{ body }]) => {
-			visible.push(await env.DB.prepare(`
+			visible.push(
+				await env.DB.prepare(`
 				SELECT a.status, m.id FROM document_analyses a JOIN materials m ON a.sha256 = m.sha256
 				WHERE a.task_id = ? AND m.status = 'downloaded'
-			`).bind(body.taskId).first());
+			`)
+					.bind(body.taskId)
+					.first(),
+			);
 		});
-		for (const content of ['first', 'first', 'second']) {
+		for (const content of ["first", "first", "second"]) {
 			s.school.download = () => new Response(content);
 			await s.start();
 			await s.drain();
-			expect((await env.FILES.list()).objects).toHaveLength(content === 'first' ? 1 : 2);
-			expect(s.sendAnalysis).toHaveBeenCalledTimes(content === 'first' ? 1 : 2);
-			expect(new TextDecoder().decode(await (await s.request('/courses/1/materials/3/5/file')).arrayBuffer())).toBe(content);
+			expect((await env.FILES.list()).objects).toHaveLength(content === "first" ? 1 : 2);
+			expect(s.sendAnalysis).toHaveBeenCalledTimes(content === "first" ? 1 : 2);
+			expect(
+				new TextDecoder().decode(
+					await (await s.request("/courses/1/materials/3/5/file")).arrayBuffer(),
+				),
+			).toBe(content);
 		}
-		expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM materials').first('n')).toBe(1);
-		expect(visible).toEqual([{ status: 'queued', id: 5 }, { status: 'queued', id: 5 }]);
+		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM materials").first("n")).toBe(1);
+		expect(visible).toEqual([
+			{ status: "queued", id: 5 },
+			{ status: "queued", id: 5 },
+		]);
 		expect(s.sendAnalysis.mock.calls[0][0]).toEqual([{ body: { taskId: expect.any(String) } }]);
 	});
 
-	it('retries analysis publication without downloading the file a second time', async () => {
+	it("retries analysis publication without downloading the file a second time", async () => {
 		const s = simulation();
-		s.sendAnalysis.mockRejectedValueOnce(new Error('sensitive'));
+		s.sendAnalysis.mockRejectedValueOnce(new Error("sensitive"));
 		await s.start();
 		await s.deliver();
 		const job = s.pending.shift()!;
 		expect(await s.deliver(job)).toMatchObject([{ delaySeconds: 5 }]);
-		const state = () => env.DB.prepare('SELECT status, error FROM document_analyses').first();
-		expect(await state()).toEqual({ status: 'failed', error: 'QUEUE_SEND' });
-		const original = await s.request('/courses/1/materials/3/5/file');
-		expect(new TextDecoder().decode(await original.arrayBuffer())).toBe('content-/5.docx');
+		const state = () => env.DB.prepare("SELECT status, error FROM document_analyses").first();
+		expect(await state()).toEqual({ status: "failed", error: "QUEUE_SEND" });
+		const original = await s.request("/courses/1/materials/3/5/file");
+		expect(new TextDecoder().decode(await original.arrayBuffer())).toBe("content-/5.docx");
 		expect(await s.deliver(job, 2)).toEqual([]);
 		expect(s.sendAnalysis).toHaveBeenCalledTimes(2);
-		expect(s.http.mock.calls.filter(([url]) => String(url).includes('s3.taiskeji.com'))).toHaveLength(1);
-		expect(await state()).toEqual({ status: 'queued', error: null });
-		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
+		expect(
+			s.http.mock.calls.filter(([url]) => String(url).includes("s3.taiskeji.com")),
+		).toHaveLength(1);
+		expect(await state()).toEqual({ status: "queued", error: null });
+		expect(await s.latest()).toMatchObject({ data: { status: "succeeded" } });
 	});
 
-	it('keeps downloaded originals and scans the next attachment after analysis publication retries run out', async () => {
+	it("keeps downloaded originals and scans the next attachment after analysis publication retries run out", async () => {
 		const s = simulation();
 		s.school.page = () => result([file(5), file(6)]);
-		for (let i = 0; i < 4; i++) s.sendAnalysis.mockRejectedValueOnce(new Error('sensitive'));
+		for (let i = 0; i < 4; i++) {s.sendAnalysis.mockRejectedValueOnce(new Error("sensitive"));}
 		const id = await s.start();
 		await s.deliver();
 		const job = s.pending.shift()!;
-		for (let attempt = 1; attempt <= 3; attempt++) expect(await s.deliver(job, attempt)).toHaveLength(1);
+		for (let attempt = 1; attempt <= 3; attempt++)
+			{expect(await s.deliver(job, attempt)).toHaveLength(1);}
 		expect(await s.deliver(job, 4)).toEqual([]);
 		await s.drain();
 		expect(s.sendAnalysis).toHaveBeenCalledTimes(5);
-		expect(await (await s.request('/sync/' + id + '/errors')).json()).toMatchObject({
-			data: [{ nodeId: 3, materialId: 5, code: 'ANALYSIS_QUEUE_SEND' }],
+		expect(await (await s.request("/sync/" + id + "/errors")).json()).toMatchObject({
+			data: [{ nodeId: 3, materialId: 5, code: "ANALYSIS_QUEUE_SEND" }],
 		});
-		expect(await (await s.request('/courses/1/materials')).json()).toMatchObject({
-			data: [{ id: 5, status: 'downloaded' }, { id: 6, status: 'downloaded' }],
+		expect(await (await s.request("/courses/1/materials")).json()).toMatchObject({
+			data: [
+				{ id: 5, status: "downloaded" },
+				{ id: 6, status: "downloaded" },
+			],
 		});
-		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
+		expect(await s.latest()).toMatchObject({ data: { status: "succeeded" } });
 	});
 
-	it('does not request analysis when the sync task closes during download', async () => {
+	it("does not request analysis when the sync task closes during download", async () => {
 		const s = simulation();
 		await s.start();
 		await s.deliver();
 		const job = s.pending.shift()!;
 		s.school.download = async () => {
 			await s.deliver(job, 1, true);
-			return new Response('late');
+			return new Response("late");
 		};
 		expect(await s.deliver(job)).toEqual([]);
 		expect(s.sendAnalysis).not.toHaveBeenCalled();
-		expect(await env.DB.prepare('SELECT count(*) AS n FROM materials').first('n')).toBe(0);
+		expect(await env.DB.prepare("SELECT count(*) AS n FROM materials").first("n")).toBe(0);
 	});
 
-	it('persists the failing offset on a transient download and retries only the remaining files', async () => {
+	it("persists the failing offset on a transient download and retries only the remaining files", async () => {
 		const s = simulation();
 		s.school.page = () => result([file(1), file(2)]);
-		const downloads: string[] = [];
+		const downloads: Array<string> = [];
 		s.school.download = (path) => {
 			downloads.push(path);
-			return new Response('body', { status: downloads.length === 2 ? 503 : 200 });
+			return new Response("body", { status: downloads.length === 2 ? 503 : 200 });
 		};
 		await s.start();
 		await s.deliver();
 		const job = s.pending.shift()!;
 		expect(await s.deliver(job)).toMatchObject([{ delaySeconds: 5 }]);
 		expect(await s.deliver(job, 2)).toEqual([]);
-		expect(downloads).toEqual(['/1.docx', '/2.docx', '/2.docx']);
-		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
-		expect(await env.DB.prepare("SELECT retries FROM sync_tasks WHERE type='course'").first('retries')).toBe(1);
+		expect(downloads).toEqual(["/1.docx", "/2.docx", "/2.docx"]);
+		expect(await s.latest()).toMatchObject({ data: { status: "succeeded" } });
+		expect(
+			await env.DB.prepare("SELECT retries FROM sync_tasks WHERE type='course'").first("retries"),
+		).toBe(1);
 	});
 
-	it('renews an expired session once and resumes the same node', async () => {
+	it("renews an expired session once and resumes the same node", async () => {
 		const s = simulation();
 		s.school.courses = () => result(links(2));
 		let pages = 0;
 		s.school.page = () => {
 			pages++;
-			return s.run.mock.calls.length === 1 ? Response.json({ msg: '登录已失效' }) : result([file(1)]);
+			return s.run.mock.calls.length === 1
+				? Response.json({ msg: "登录已失效" })
+				: result([file(1)]);
 		};
 		await s.start();
 		await s.drain();
 		expect(s.run).toHaveBeenCalledTimes(2);
 		expect(pages).toBe(3);
-		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded' } });
+		expect(await s.latest()).toMatchObject({ data: { status: "succeeded" } });
 	});
 
-	it('stops reading a closed course and continues with the next course', async () => {
+	it("stops reading a closed course and continues with the next course", async () => {
 		const s = simulation();
 		s.school.courses = () => result(links(2));
-		s.school.chapters = (id) => result([{ nodeList: [
-			{ id, name: '第一节', tabFile: true },
-			{ id: id + 10, name: '第二节', tabFile: true },
-		] }]);
-		const pages: number[] = [];
+		s.school.chapters = (id) =>
+			result([
+				{
+					nodeList: [
+						{ id, name: "第一节", tabFile: true },
+						{ id: id + 10, name: "第二节", tabFile: true },
+					],
+				},
+			]);
+		const pages: Array<number> = [];
 		s.school.page = (node) => {
 			pages.push(node);
-			return node === 1 ? Response.json({ status: false, msg: '课程已结束', result: {} }) : result([]);
+			return node === 1
+				? Response.json({ status: false, msg: "课程已结束", result: {} })
+				: result([]);
 		};
 		await s.start();
 		await s.drain();
 		expect(pages).toEqual([1, 2, 12]);
 		expect(s.run).toHaveBeenCalledTimes(1);
-		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded', succeededCourses: 2, failedCourses: 0 } });
+		expect(await s.latest()).toMatchObject({
+			data: { status: "succeeded", succeededCourses: 2, failedCourses: 0 },
+		});
 	});
 
 	it.each([
-		{ status: false, msg: '课程尚未开始' },
-		{ status: true, msg: '课程已结束' },
-	])('keeps unexpected material responses visible', async (body) => {
+		{ status: false, msg: "课程尚未开始" },
+		{ status: true, msg: "课程已结束" },
+	])("keeps unexpected material responses visible", async (body) => {
 		const s = simulation();
 		s.school.page = () => Response.json(body);
 		const id = await s.start();
 		await s.drain();
-		expect(await s.latest()).toMatchObject({ data: { status: 'failed', failedCourses: 1 } });
-		expect(await (await s.request('/sync/' + id + '/errors')).json()).toMatchObject({ data: [{ code: 'INVALID_RESPONSE' }] });
+		expect(await s.latest()).toMatchObject({ data: { status: "failed", failedCourses: 1 } });
+		expect(await (await s.request("/sync/" + id + "/errors")).json()).toMatchObject({
+			data: [{ code: "INVALID_RESPONSE" }],
+		});
 	});
 
-	it('stops the whole run if AI quota is exhausted during session renewal', async () => {
+	it("stops the whole run if AI quota is exhausted during session renewal", async () => {
 		const s = simulation();
 		s.school.courses = () => result(links(2));
-		s.school.chapters = () => Response.json({ msg: '登录已失效' });
+		s.school.chapters = () => Response.json({ msg: "登录已失效" });
 		await s.start();
 		await s.deliver();
-		s.run.mockRejectedValueOnce(new Error('3036: sensitive'));
+		s.run.mockRejectedValueOnce(new Error("3036: sensitive"));
 		await s.drain();
 		expect(s.run).toHaveBeenCalledTimes(2);
-		expect(await s.latest()).toMatchObject({ data: { status: 'failed', error: 'CAPTCHA_QUOTA', failedCourses: 2 } });
-		expect(await env.DB.prepare('SELECT session FROM sync_runs').first('session')).toBeNull();
+		expect(await s.latest()).toMatchObject({
+			data: { status: "failed", error: "CAPTCHA_QUOTA", failedCourses: 2 },
+		});
+		expect(await env.DB.prepare("SELECT session FROM sync_runs").first("session")).toBeNull();
 	});
 
-	it('records ambiguous and failed attachments without preventing later downloads or other courses', async () => {
+	it("records ambiguous and failed attachments without preventing later downloads or other courses", async () => {
 		const s = simulation();
 		s.school.courses = () => result(links(2));
-		s.school.chapters = (id) => result([{ nodeList: [{ id, name: '资料', tabFile: true }] }]);
-		s.school.page = (id) => result(id === 1 ? [file(1, ''), file(2), file(3)] : []);
-		s.school.download = (path) => new Response('binary', { status: path === '/2.docx' ? 404 : 200 });
+		s.school.chapters = (id) => result([{ nodeList: [{ id, name: "资料", tabFile: true }] }]);
+		s.school.page = (id) => result(id === 1 ? [file(1, ""), file(2), file(3)] : []);
+		s.school.download = (path) =>
+			new Response("binary", { status: path === "/2.docx" ? 404 : 200 });
 		const id = await s.start();
 		await s.drain();
-		expect(await s.latest()).toMatchObject({ data: { status: 'partial', processedCourses: 2, failedCourses: 1, succeededCourses: 1 } });
-		expect(await (await s.request('/sync/' + id + '/errors')).json()).toMatchObject({
-			data: [{ materialId: 1, code: 'FILE_TYPE_UNKNOWN' }, { materialId: 2, code: 'DOWNLOAD_REJECTED' }, { code: 'MATERIAL_FAILURES' }],
+		expect(await s.latest()).toMatchObject({
+			data: { status: "partial", processedCourses: 2, failedCourses: 1, succeededCourses: 1 },
 		});
-		expect(await (await s.request('/courses/1/materials')).json()).toMatchObject({
-			data: [{ id: 2, status: 'failed' }, { id: 3, status: 'downloaded' }],
+		expect(await (await s.request("/sync/" + id + "/errors")).json()).toMatchObject({
+			data: [
+				{ materialId: 1, code: "FILE_TYPE_UNKNOWN" },
+				{ materialId: 2, code: "DOWNLOAD_REJECTED" },
+				{ code: "MATERIAL_FAILURES" },
+			],
+		});
+		expect(await (await s.request("/courses/1/materials")).json()).toMatchObject({
+			data: [
+				{ id: 2, status: "failed" },
+				{ id: 3, status: "downloaded" },
+			],
 		});
 	});
 
-	it('closes a repeatedly unavailable course via DLQ and allows the next run', async () => {
+	it("closes a repeatedly unavailable course via DLQ and allows the next run", async () => {
 		const s = simulation();
 		s.school.chapters = () => new Response(null, { status: 503 });
 		await s.start();
 		await s.deliver();
 		const job = s.pending.shift()!;
-		for (let attempt = 1; attempt <= 4; attempt++) expect(await s.deliver(job, attempt)).toHaveLength(1);
+		for (let attempt = 1; attempt <= 4; attempt++)
+			{expect(await s.deliver(job, attempt)).toHaveLength(1);}
 		await s.deliver(job, 1, true);
 		await s.deliver(job, 1, true);
-		expect(await s.latest()).toMatchObject({ data: { status: 'failed', failedCourses: 1, processedCourses: 1 } });
-		expect(await env.DB.prepare('SELECT code FROM sync_errors').first('code')).toBe('NETWORK');
+		expect(await s.latest()).toMatchObject({
+			data: { status: "failed", failedCourses: 1, processedCourses: 1 },
+		});
+		expect(await env.DB.prepare("SELECT code FROM sync_errors").first("code")).toBe("NETWORK");
 		await s.start();
 	});
 
-	it('terminates failed authentication and failed initial publication without leaving a lock', async () => {
+	it("terminates failed authentication and failed initial publication without leaving a lock", async () => {
 		const s = simulation();
-		s.send.mockRejectedValueOnce(new Error('sensitive'));
-		expect((await s.request('/sync', 'POST')).status).toBe(500);
-		expect(await s.latest()).toMatchObject({ data: { status: 'failed', error: 'QUEUE_SEND' } });
-		s.school.login = () => Response.json({ msg: '账号或密码错误' });
+		s.send.mockRejectedValueOnce(new Error("sensitive"));
+		expect((await s.request("/sync", "POST")).status).toBe(500);
+		expect(await s.latest()).toMatchObject({ data: { status: "failed", error: "QUEUE_SEND" } });
+		s.school.login = () => Response.json({ msg: "账号或密码错误" });
 		await s.start();
 		await s.drain();
 		expect(s.run).toHaveBeenCalledTimes(1);
-		expect(await s.latest()).toMatchObject({ data: { status: 'failed', error: 'CREDENTIALS' } });
+		expect(await s.latest()).toMatchObject({ data: { status: "failed", error: "CREDENTIALS" } });
 	});
 
-	it('resumes publication without logging in again or losing work when the queue is unavailable', async () => {
+	it("resumes publication without logging in again or losing work when the queue is unavailable", async () => {
 		const s = simulation();
-		s.sendBatch.mockRejectedValueOnce(new Error('transient'));
+		s.sendBatch.mockRejectedValueOnce(new Error("transient"));
 		await s.start();
 		const discovery = s.pending.shift()!;
 		expect(await s.deliver(discovery)).toHaveLength(1);
@@ -445,51 +589,56 @@ describe('course sync worker', () => {
 		expect(s.run).toHaveBeenCalledTimes(1);
 		expect(s.sendBatch.mock.calls[0]).toEqual(s.sendBatch.mock.calls[1]);
 		await s.drain();
-		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded', totalCourses: 1 } });
+		expect(await s.latest()).toMatchObject({ data: { status: "succeeded", totalCourses: 1 } });
 	});
 
-	it('rejects an incompatible redirect and reports a failed candidate', async () => {
+	it("rejects an incompatible redirect and reports a failed candidate", async () => {
 		const s = simulation();
-		s.school.download = () => new Response(null, { status: 302, headers: { Location: '/other.pdf' } });
+		s.school.download = () =>
+			new Response(null, { status: 302, headers: { Location: "/other.pdf" } });
 		await s.start();
 		await s.drain();
-		expect(await s.latest()).toMatchObject({ data: { status: 'failed', failedCourses: 1 } });
-		expect(await (await s.request('/courses/1/materials')).json()).toMatchObject({ data: [{ status: 'failed' }] });
+		expect(await s.latest()).toMatchObject({ data: { status: "failed", failedCourses: 1 } });
+		expect(await (await s.request("/courses/1/materials")).json()).toMatchObject({
+			data: [{ status: "failed" }],
+		});
 		expect(s.sendAnalysis).not.toHaveBeenCalled();
 	});
 
-	it('allows one concurrent starter and releases a timed-out lock on the next start', async () => {
+	it("allows one concurrent starter and releases a timed-out lock on the next start", async () => {
 		const s = simulation();
-		const responses = await Promise.all([s.request('/sync', 'POST'), s.request('/sync', 'POST')]);
+		const responses = await Promise.all([s.request("/sync", "POST"), s.request("/sync", "POST")]);
 		expect(responses.map(({ status }) => status).sort()).toEqual([202, 409]);
 		await env.DB.prepare("UPDATE sync_runs SET touched_at = datetime('now', '-3 hours')").run();
 		await s.start();
 		await s.drain();
 		expect(s.run).toHaveBeenCalledTimes(1);
-		expect(await env.DB.prepare("SELECT error FROM sync_runs WHERE status = 'failed'").first('error')).toBe('SYNC_TIMEOUT');
+		expect(
+			await env.DB.prepare("SELECT error FROM sync_runs WHERE status = 'failed'").first("error"),
+		).toBe("SYNC_TIMEOUT");
 	});
 
-	it('does not let a racing discovery dead letter abort a published catalog', async () => {
+	it("does not let a racing discovery dead letter abort a published catalog", async () => {
 		const s = simulation();
 		await s.start();
 		const stale = await loadTask(env.DB, s.pending[0].taskId, 0);
 		await s.deliver();
-		await finishTask(env.DB, stale!, 'DEAD_LETTER');
+		await finishTask(env.DB, stale!, "DEAD_LETTER");
 		await s.drain();
-		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded', succeededCourses: 1 } });
+		expect(await s.latest()).toMatchObject({ data: { status: "succeeded", succeededCourses: 1 } });
 	});
 
-	it('handles scheduled discovery, empty catalogs and more than one queue batch', async () => {
+	it("handles scheduled discovery, empty catalogs and more than one queue batch", async () => {
 		const s = simulation();
 		s.school.courses = () => result([]);
 		await worker.scheduled({} as ScheduledController, s.bindings);
 		await s.drain();
-		expect(await s.latest()).toMatchObject({ data: { status: 'succeeded', totalCourses: 0 } });
+		expect(await s.latest()).toMatchObject({ data: { status: "succeeded", totalCourses: 0 } });
 		s.school.courses = () => result(links(102));
 		await s.start();
 		await s.deliver();
 		expect(s.sendBatch.mock.calls[0][0]).toHaveLength(100);
-		await s.deliver(s.pending.pop()!);
+		await s.deliver(s.pending.pop());
 		expect(s.sendBatch.mock.calls[1][0]).toHaveLength(2);
 		expect(new Set(s.pending.map((job) => job.taskId)).size).toBe(102);
 	});

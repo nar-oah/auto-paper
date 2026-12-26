@@ -27,16 +27,16 @@ pnpm exec wrangler dev --local --env-file .dev.vars.example --ip 127.0.0.1 --por
 
 ## 配置与真实联调
 
-| 名称 | 来源与用途 |
-| --- | --- |
-| `DB` | D1 数据库 `auto-paper-db`，保存课程、附件元数据、考试和作业正文、批次、任务和脱敏错误 |
-| `FILES` | 私有 R2 存储桶 `auto-paper-files`，保存原件 |
-| `SYNC_QUEUE` | 主队列 `auto-paper-course-sync`，重试耗尽后进入 `auto-paper-course-sync-dlq` |
-| `ANALYSIS_QUEUE` | 仅生产消息到 `auto-paper-requirement-analysis`，分析 Worker 负责消费和处理分析死信 |
-| `AI` | Workers AI，只接收验证码图片及识别提示 |
-| `CAPTCHA_MODEL` | `wrangler.jsonc` 的非敏感变量，默认使用 [Gemma 4](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)（`@cf/google/gemma-4-26b-a4b-it`） |
-| `STUDENT_ID`、`STUDENT_PASSWORD` | 学校账号与密码，使用 Secrets |
-| `SESSION_KEY` | 高熵随机 Secret，UTF-8 编码至少 32 字节，所有消费者使用同一个值 |
+| 名称                             | 来源与用途                                                                                                                                                    |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DB`                             | D1 数据库 `auto-paper-db`，保存课程、附件元数据、考试和作业正文、批次、任务和脱敏错误                                                                         |
+| `FILES`                          | 私有 R2 存储桶 `auto-paper-files`，保存原件                                                                                                                   |
+| `SYNC_QUEUE`                     | 主队列 `auto-paper-course-sync`，重试耗尽后进入 `auto-paper-course-sync-dlq`                                                                                  |
+| `ANALYSIS_QUEUE`                 | 仅生产消息到 `auto-paper-requirement-analysis`，分析 Worker 负责消费和处理分析死信                                                                            |
+| `AI`                             | Workers AI，只接收验证码图片及识别提示                                                                                                                        |
+| `CAPTCHA_MODEL`                  | `wrangler.jsonc` 的非敏感变量，默认使用 [Gemma 4](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)（`@cf/google/gemma-4-26b-a4b-it`） |
+| `STUDENT_ID`、`STUDENT_PASSWORD` | 学校账号与密码，使用 Secrets                                                                                                                                  |
+| `SESSION_KEY`                    | 高熵随机 Secret，UTF-8 编码至少 32 字节，所有消费者使用同一个值                                                                                               |
 
 **真实全量同步（含 `verify:sync`）可能开始尚未作答的考试或作业，触发学校的计时。** 测试请优先使用上面的 Vitest 模拟环境。真实联调会访问学校、消耗 Workers AI 额度，并将同步结果写入本地 D1 和 R2。
 
@@ -66,14 +66,14 @@ pnpm run verify:sync --rest
 
 `--rest` 只在本地脚本中启用，通过 Wrangler 当前授权访问 [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/)，仅向模型发送图片和提示。多账户时用 `CLOUDFLARE_ACCOUNT_ID` 指定账户。凭据留在本地 Node 进程内，无需向 Worker 添加 Cloudflare 密钥。生产入口始终使用 [AI 绑定](https://developers.cloudflare.com/workers-ai/configuration/bindings/)，不会自动改走 REST 或重复收费。
 
-| 错误码 | 排查方式 |
-| --- | --- |
-| `CAPTCHA_BINDING`、`CAPTCHA_TIMEOUT`、`CAPTCHA_MODEL` | 分别检查绑定是否存在、请求是否超时、其他推理异常。可按上文对照两条链路。若 Cloudflare 返回符合格式的 reference，日志仅保留该标识和本地错误码 |
-| `CAPTCHA_QUOTA`、`CAPTCHA_BUSY` | [Cloudflare 错误表](https://developers.cloudflare.com/workers-ai/platform/errors/)中 3036 表示当天免费额度用尽，3040 表示暂时无容量。单凭 HTTP 429 无法区分 |
-| `CAPTCHA_ACCESS`、`CAPTCHA_UNAVAILABLE`、`CAPTCHA_INPUT` | 检查账户权限、模型协议和套餐，核实模型 ID 是否可用，再核对 PNG 和输入参数 |
-| `CAPTCHA_RESPONSE` | 模型返回结构异常，核对 `choices[0].message.content` 是否为字符串。REST 外层的 `result` 由本地脚本解包 |
-| `CAPTCHA_UNREADABLE`、`CAPTCHA` | 三次都没读出合规结果，或学校拒绝过验证码且三次内未能登录。核对图片、时效及 Cookie 更新 |
-| `CREDENTIALS`、`LOGIN_UNKNOWN` | 学校拒绝账号密码，或登录未取得有效会话。支持从相对和绝对跳转地址提取 token。不要输出登录正文 |
+| 错误码                                                   | 排查方式                                                                                                                                                    |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CAPTCHA_BINDING`、`CAPTCHA_TIMEOUT`、`CAPTCHA_MODEL`    | 分别检查绑定是否存在、请求是否超时、其他推理异常。可按上文对照两条链路。若 Cloudflare 返回符合格式的 reference，日志仅保留该标识和本地错误码                |
+| `CAPTCHA_QUOTA`、`CAPTCHA_BUSY`                          | [Cloudflare 错误表](https://developers.cloudflare.com/workers-ai/platform/errors/)中 3036 表示当天免费额度用尽，3040 表示暂时无容量。单凭 HTTP 429 无法区分 |
+| `CAPTCHA_ACCESS`、`CAPTCHA_UNAVAILABLE`、`CAPTCHA_INPUT` | 检查账户权限、模型协议和套餐，核实模型 ID 是否可用，再核对 PNG 和输入参数                                                                                   |
+| `CAPTCHA_RESPONSE`                                       | 模型返回结构异常，核对 `choices[0].message.content` 是否为字符串。REST 外层的 `result` 由本地脚本解包                                                       |
+| `CAPTCHA_UNREADABLE`、`CAPTCHA`                          | 三次都没读出合规结果，或学校拒绝过验证码且三次内未能登录。核对图片、时效及 Cookie 更新                                                                      |
+| `CREDENTIALS`、`LOGIN_UNKNOWN`                           | 学校拒绝账号密码，或登录未取得有效会话。支持从相对和绝对跳转地址提取 token。不要输出登录正文                                                                |
 
 ## 手动同步和内部接口
 
@@ -94,14 +94,14 @@ material_id=3
 curl -sS -D - -o /dev/null "$base/courses/$course_id/materials/$node_id/$material_id/file"
 ```
 
-| 请求 | 返回值 |
-| --- | --- |
-| `POST /sync` | 无请求体。创建批次并投递发现任务，202 返回 `data.id`。已有运行中批次时返回 409 和 `error.id` |
-| `GET /sync/latest`、`GET /sync/:id` | 批次 ID、状态、课程总数、处理数、成功数、失败数、开始与结束时间、错误码 |
-| `GET /sync/:id/errors` | 按记录顺序返回任务、课程、节点、资料来源和 ID、错误码及时间。无对应上下文的 ID 为 null |
-| `GET /courses` | 最新一次已取得课程列表的批次中，每门课的 `id`、`name`、`lastRunId`、`updatedAt`、`syncStatus`、`candidateCount` |
-| `GET /courses/:id/materials` | 当前批次的候选资料。`kind` 为 `material`、`exam` 或 `work`，`id` 为对应列表行 ID。考试和作业返回纯文本 `content`，文件名和扩展名为 null |
-| `GET /courses/:id/materials/:nodeId/:materialId/file` | 仅对当前批次已下载的 Word 附件返回原件流。使用私有缓存策略及附件下载响应头 |
+| 请求                                                  | 返回值                                                                                                                                  |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /sync`                                          | 无请求体。创建批次并投递发现任务，202 返回 `data.id`。已有运行中批次时返回 409 和 `error.id`                                            |
+| `GET /sync/latest`、`GET /sync/:id`                   | 批次 ID、状态、课程总数、处理数、成功数、失败数、开始与结束时间、错误码                                                                 |
+| `GET /sync/:id/errors`                                | 按记录顺序返回任务、课程、节点、资料来源和 ID、错误码及时间。无对应上下文的 ID 为 null                                                  |
+| `GET /courses`                                        | 最新一次已取得课程列表的批次中，每门课的 `id`、`name`、`lastRunId`、`updatedAt`、`syncStatus`、`candidateCount`                         |
+| `GET /courses/:id/materials`                          | 当前批次的候选资料。`kind` 为 `material`、`exam` 或 `work`，`id` 为对应列表行 ID。考试和作业返回纯文本 `content`，文件名和扩展名为 null |
+| `GET /courses/:id/materials/:nodeId/:materialId/file` | 仅对当前批次已下载的 Word 附件返回原件流。使用私有缓存策略及附件下载响应头                                                              |
 
 JSON 成功响应包含 `ok: true` 和 `data`，失败格式为 `{"ok":false,"error":{"code":"..."}}`。参数无效返回 400，资源不存在返回 404，方法不符返回 405，内部故障返回 500。时间使用 UTC。接口不返回 Cookie、token、加密会话、学校原始下载地址或 R2 Key。
 
@@ -110,7 +110,9 @@ JSON 成功响应包含 `ok: true` 和 `data`，失败格式为 `{"ok":false,"er
 SvelteKit 服务端可直接使用现有绑定。Service Binding URL 的主机名仅用于构造请求，浏览器不应直连此 Worker。将来向浏览器开放入口时，调用方需要先做用户鉴权。
 
 ```ts
-const response = await platform.env.COURSE_SYNC.fetch('https://course-sync/sync', { method: 'POST' });
+const response = await platform.env.COURSE_SYNC.fetch("https://course-sync/sync", {
+	method: "POST",
+});
 const result = await response.json();
 ```
 
