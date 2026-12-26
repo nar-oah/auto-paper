@@ -33,3 +33,53 @@ export function paperTitle(markdown: string): string | undefined {
 	const title = parser.parseInline(heading.tokens, parser.textRenderer);
 	return title.replaceAll("\n", " ").trim() || undefined;
 }
+
+// Allow 15 full-width characters per 256.2 pt line at 16 pt, counting in half-width units.
+const lineWidth = 30;
+const graphemes = new Intl.Segmenter("zh-CN", { granularity: "grapheme" });
+
+export class PaperTitleTooLongError extends Error {}
+
+export function paperTitleLines(title: string) {
+	const breaks = [];
+	let width = 0;
+	for (const { segment, index } of graphemes.segment(title)) {
+		if (width <= lineWidth) {
+			breaks.push({ index, width });
+		}
+		width += segment.charCodeAt(0) < 128 ? 1 : 2;
+		if (width > 2 * lineWidth) {
+			throw new PaperTitleTooLongError("Paper title exceeds two lines");
+		}
+	}
+	if (width <= lineWidth) {
+		return { paper_title_line1: title, paper_title_line2: "" };
+	}
+
+	let split = 0;
+	let bestScore = Infinity;
+	for (const { index, width: left } of breaks) {
+		const right = width - left;
+		if (right > lineWidth) {
+			continue;
+		}
+		const before = title.slice(0, index);
+		const after = title.slice(index);
+		const breaksWord = /[a-zA-Z0-9]$/.test(before) && /^[a-zA-Z0-9]/.test(after);
+		const breaksPunctuation =
+			/[\p{Ps}\p{Pi}]\s*$/u.test(before) || /^\s*[\p{Pe}\p{Pf}，。！？、：；…,.!?:;%％]/u.test(after);
+		// Prefer a clean break over perfect balance whenever both lines fit.
+		const score = Math.abs(left - right) + (breaksWord || breaksPunctuation ? lineWidth : 0);
+		if (score <= bestScore) {
+			bestScore = score;
+			split = index;
+		}
+	}
+	if (!split) {
+		throw new PaperTitleTooLongError("Paper title exceeds two lines");
+	}
+	return {
+		paper_title_line1: title.slice(0, split).trimEnd(),
+		paper_title_line2: title.slice(split).trimStart(),
+	};
+}

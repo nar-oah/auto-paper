@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { renderCover } from "./cover";
-import { paperTitle } from "./fields";
+import { paperTitle, PaperTitleTooLongError } from "./fields";
 
 const contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 // XML 1.0 Char production, including supplementary Unicode characters.
@@ -51,7 +51,10 @@ export default {
 				return failure(400, "INVALID_PARAMETER");
 			}
 			cover = renderCover(courseName, title, new Date());
-		} catch {
+		} catch (error) {
+			if (error instanceof PaperTitleTooLongError) {
+				return failure(400, "PAPER_TITLE_TOO_LONG");
+			}
 			return failure(500, "TEMPLATE_RENDER_FAILED");
 		}
 
