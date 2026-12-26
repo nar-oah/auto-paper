@@ -20,14 +20,14 @@ pnpm dev:paper
 
 只处理最近一次已发布课程目录中的正整数课程 ID。JSON 响应为 `{ "ok": true, "data": ... }` 或 `{ "ok": false, "error": { "code": "...", "message": "..." } }`。下载成功时直接返回 ZIP。
 
-| 方法与路径 | 行为 |
-| --- | --- |
-| `GET /papers` | 返回当前各课程的 `courseId`、`submitted`、`submittedAt` 和 `paper`。无论文时为 `null`，有论文时提供 `title`、`fileName`、`version`、`uploadedAt`。 |
-| `POST /courses/:id/submission` | 提交 JSON `{"submitted":true}` 或 `{"submitted":false}`。重复勾选保留原时间，取消后时间清空。 |
-| `GET /requirements.zip` | 只读导出当前未提交、没有论文记录且要求完整的课程。无可导出课程时返回 409。 |
-| `POST /courses/:id/paper` | 每门一次 multipart/form-data 请求，含一个 `markdown` 文件和零到多个 `images` 文件。各图片字段只使用图片文件名。 |
-| `GET /courses/:id/paper` | 返回 `paper-{courseId}.zip`，包括原始 Markdown、同名图片目录（有图时）和含最终标题、版本的清单。缺少任一资源时报错。 |
-| `DELETE /courses/:id/paper` | 确认当前版本后删除论文与图片，保留课程提交状态。 |
+| 方法与路径                     | 行为                                                                                                                                               |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /papers`                  | 返回当前各课程的 `courseId`、`submitted`、`submittedAt` 和 `paper`。无论文时为 `null`，有论文时提供 `title`、`fileName`、`version`、`uploadedAt`。 |
+| `POST /courses/:id/submission` | 提交 JSON `{"submitted":true}` 或 `{"submitted":false}`。重复勾选保留原时间，取消后时间清空。                                                      |
+| `GET /requirements.zip`        | 只读导出当前未提交、没有论文记录且要求完整的课程。无可导出课程时返回 409。                                                                         |
+| `POST /courses/:id/paper`      | 每门一次 multipart/form-data 请求，含一个 `markdown` 文件和零到多个 `images` 文件。各图片字段只使用图片文件名。                                    |
+| `GET /courses/:id/paper`       | 返回 `paper-{courseId}.zip`，包括原始 Markdown、同名图片目录（有图时）和含最终标题、版本的清单。缺少任一资源时报错。                               |
+| `DELETE /courses/:id/paper`    | 确认当前版本后删除论文与图片，保留课程提交状态。                                                                                                   |
 
 批量上传不发送确认头。已有论文、已提交的课程必须在卡片内单独确认，重新上传和删除都使用 `X-Confirm-Paper: <当前版本>`，已提交但尚无论文的上传用 `X-Confirm-Paper: none`。缺少确认或版本冲突返回 409，需刷新核对。无效源文件返回 400，超限返回 413，当前课程或源文件不存在返回 404。
 
@@ -39,10 +39,10 @@ pnpm dev:paper
 
 ```json
 {
-  "courses": [
-    { "courseId": 101, "fileName": "管理学原理.md" },
-    { "courseId": 102, "fileName": "管理学原理-102.md" }
-  ]
+	"courses": [
+		{ "courseId": 101, "fileName": "管理学原理.md" },
+		{ "courseId": 102, "fileName": "管理学原理-102.md" }
+	]
 }
 ```
 
