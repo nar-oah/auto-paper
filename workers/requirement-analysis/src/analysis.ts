@@ -1,16 +1,8 @@
 import { z } from "zod";
-
-const field = z.string().trim().min(1);
-const paperRequirement = z.strictObject({
-	titles: z.array(field),
-	requirements: z.array(field),
-	submissionLocation: field.nullable(),
-	submissionRecipient: field.nullable(),
-	submissionTime: field.nullable(),
-});
-export const documentAnalysis = z.strictObject({ requirement: paperRequirement.nullable() });
-export type DocumentAnalysis = z.infer<typeof documentAnalysis>;
-export type PaperRequirement = z.infer<typeof paperRequirement>;
+import { documentAnalysis } from "@auto-paper/analysis-schedule/result";
+import type { DocumentAnalysis } from "@auto-paper/analysis-schedule/result";
+export { documentAnalysis } from "@auto-paper/analysis-schedule/result";
+export type { DocumentAnalysis, PaperRequirement } from "@auto-paper/analysis-schedule/result";
 
 const completion = z.object({
 	choices: z

@@ -1,3 +1,4 @@
+import { currentCatalog } from "@auto-paper/analysis-schedule/current";
 import { z } from "zod";
 import { expireStaleSync, startSync } from "./sync";
 
@@ -8,8 +9,6 @@ const platformId = z
 	.transform(Number)
 	.pipe(z.int().positive());
 const fileIds = z.tuple([platformId, platformId, platformId]);
-const currentCatalog =
-	"(SELECT id FROM sync_runs WHERE catalog_ready = 1 ORDER BY rowid DESC LIMIT 1)";
 const runSummary = `SELECT id, status, total_courses AS totalCourses, processed_courses AS processedCourses,
 	succeeded_courses AS succeededCourses, failed_courses AS failedCourses, started_at AS startedAt,
 	finished_at AS finishedAt, error FROM sync_runs`;

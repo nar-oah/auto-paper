@@ -1,8 +1,8 @@
+import { currentCatalog } from "@auto-paper/analysis-schedule/current";
 import { z } from "zod";
 import { failure, success } from "./http";
 
-export const currentCatalog =
-	"(SELECT id FROM sync_runs WHERE catalog_ready = 1 ORDER BY rowid DESC LIMIT 1)";
+export { currentCatalog } from "@auto-paper/analysis-schedule/current";
 
 type Status = {
 	courseId: number;

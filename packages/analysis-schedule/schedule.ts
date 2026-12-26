@@ -1,11 +1,9 @@
-// Shared with the course-sync producer. Bump when extraction or interpretation changes.
-export const ANALYSIS_VERSION = 1;
+import { ANALYSIS_VERSION, availableMaterial, currentCatalog } from "./current";
+export { ANALYSIS_VERSION } from "./current";
 
 export const downloaded = `
 	FROM materials m JOIN courses c ON c.id = m.course_id AND c.last_run_id = m.last_run_id
-	WHERE c.last_run_id = (SELECT id FROM sync_runs WHERE catalog_ready = 1 ORDER BY rowid DESC LIMIT 1)
-		AND m.status = 'downloaded' AND m.sha256 IS NOT NULL
-		AND (m.r2_key IS NOT NULL OR m.content IS NOT NULL)`;
+	WHERE c.last_run_id = ${currentCatalog} AND ${availableMaterial}`;
 
 // A fresh reservation may belong to a different producer still inside sendBatch.
 // Only explicit send failures can be recovered immediately by sync or backfill.

@@ -25,13 +25,15 @@ async function readForm(request: Request) {
 
 	// Service bindings can forward an unbounded stream without a Content-Length.
 	let size = 0;
-	const body = request.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-		transform(chunk, controller) {
-			size += chunk.byteLength;
-			if (size > maxRequest) throw tooLarge;
-			controller.enqueue(chunk);
-		},
-	}));
+	const body = request.body.pipeThrough(
+		new TransformStream<Uint8Array, Uint8Array>({
+			transform(chunk, controller) {
+				size += chunk.byteLength;
+				if (size > maxRequest) throw tooLarge;
+				controller.enqueue(chunk);
+			},
+		}),
+	);
 	try {
 		return await new Response(body, { headers: { "Content-Type": type } }).formData();
 	} catch {
@@ -41,8 +43,13 @@ async function readForm(request: Request) {
 }
 
 function safeName(name: string) {
-	return name.trim() === name && name !== "" && !/[<>:"/\\|?*\p{Cc}\p{Cs}]/u.test(name)
-		&& !name.endsWith(".") && new TextEncoder().encode(name).length <= 255;
+	return (
+		name.trim() === name &&
+		name !== "" &&
+		!/[<>:"/\\|?*\p{Cc}\p{Cs}]/u.test(name) &&
+		!name.endsWith(".") &&
+		new TextEncoder().encode(name).length <= 255
+	);
 }
 
 function accepts(file: File, ...types: Array<string>) {
@@ -51,7 +58,10 @@ function accepts(file: File, ...types: Array<string>) {
 }
 
 function imagePath(href: string, directory: string) {
-	const invalid = new UploadError("INVALID_IMAGE_PATH", "图片只能使用 Markdown 同名目录内的相对路径。");
+	const invalid = new UploadError(
+		"INVALID_IMAGE_PATH",
+		"图片只能使用 Markdown 同名目录内的相对路径。",
+	);
 	let path: string;
 	try {
 		path = decodeURIComponent(decodeHTMLStrict(href)).replace(/^\.\//, "");
@@ -59,7 +69,12 @@ function imagePath(href: string, directory: string) {
 		throw invalid;
 	}
 	const parts = path.split("/");
-	if (parts.length !== 2 || parts[0] !== directory || !safeName(parts[1]) || !/\.(png|jpe?g)$/i.test(parts[1])) {
+	if (
+		parts.length !== 2 ||
+		parts[0] !== directory ||
+		!safeName(parts[1]) ||
+		!/\.(png|jpe?g)$/i.test(parts[1])
+	) {
 		throw invalid;
 	}
 	return path;
@@ -76,7 +91,9 @@ function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		throw new UploadError("INVALID_MARKDOWN", "Markdown 为空或含非法字符。");
 	}
 	const tokens = marked.lexer(text);
-	const heading = tokens.find((token): token is Tokens.Heading => token.type === "heading" && token.depth === 1);
+	const heading = tokens.find(
+		(token): token is Tokens.Heading => token.type === "heading" && token.depth === 1,
+	);
 	const badTitle = new UploadError("INVALID_TITLE", "请用唯一的一级标题填写最终论文标题。");
 	if (!heading) throw badTitle;
 	const paths = new Set<string>();
@@ -91,8 +108,12 @@ function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		}
 	});
 	const parser = new Parser();
-	parser.textRenderer.text = (token) => token.type === "text" ? decodeHTMLStrict(token.raw) : token.text;
-	const title = parser.parseInline(heading.tokens, parser.textRenderer).replaceAll("\n", " ").trim();
+	parser.textRenderer.text = (token) =>
+		token.type === "text" ? decodeHTMLStrict(token.raw) : token.text;
+	const title = parser
+		.parseInline(heading.tokens, parser.textRenderer)
+		.replaceAll("\n", " ")
+		.trim();
 	if (!title || !/[^\s\p{Cf}]/u.test(title) || /\p{Cc}/u.test(title)) throw badTitle;
 	if (!tokens.some((token) => !["heading", "space", "hr", "html", "def"].includes(token.type))) {
 		throw new UploadError("INVALID_MARKDOWN", "请在标题之外提供论文正文。");
@@ -106,8 +127,14 @@ async function readImage(file: File) {
 	const bytes = await file.arrayBuffer();
 	const data = new Uint8Array(bytes);
 	const valid = png
-		? [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82].every((byte, index) => data[index] === byte)
-		: data[0] === 255 && data[1] === 216 && data[2] === 255 && data.at(-2) === 255 && data.at(-1) === 217;
+		? [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82].every(
+				(byte, index) => data[index] === byte,
+			)
+		: data[0] === 255 &&
+			data[1] === 216 &&
+			data[2] === 255 &&
+			data.at(-2) === 255 &&
+			data.at(-1) === 217;
 	if (!accepts(file, contentType) || !valid) {
 		throw new UploadError("INVALID_IMAGE", "图片内容必须与 PNG 或 JPEG 文件类型一致。");
 	}
@@ -119,13 +146,21 @@ export async function readUpload(request: Request) {
 	const files = form.getAll("markdown");
 	const images = form.getAll("images");
 	const file = files[0];
-	if (files.length !== 1 || !(file instanceof File) ||
-		Array.from(form.keys()).some((key) => key !== "markdown" && key !== "images")) {
+	if (
+		files.length !== 1 ||
+		!(file instanceof File) ||
+		Array.from(form.keys()).some((key) => key !== "markdown" && key !== "images")
+	) {
 		throw new UploadError("INVALID_FORM", "每门课程只能上传一份 Markdown 和对应的图片。");
 	}
 	const directory = file.name.slice(0, -3);
-	if (!safeName(directory) || !safeName(file.name) || !/\.md$/i.test(file.name) ||
-		/^agents$/i.test(directory) || !accepts(file, "text/markdown", "text/x-markdown", "text/plain")) {
+	if (
+		!safeName(directory) ||
+		!safeName(file.name) ||
+		!/\.md$/i.test(file.name) ||
+		/^agents$/i.test(directory) ||
+		!accepts(file, "text/markdown", "text/x-markdown", "text/plain")
+	) {
 		throw new UploadError("INVALID_MARKDOWN", "请上传文件名有效的 .md 文件。");
 	}
 	if (file.size > mib || images.length > 20) {
@@ -141,7 +176,11 @@ export async function readUpload(request: Request) {
 		}
 		size += image.size;
 		if (image.size > 5 * mib || size > 16 * mib) {
-			throw new UploadError("FILE_TOO_LARGE", "单张图片不能超过 5 MiB，每门课合计不能超过 16 MiB。", 413);
+			throw new UploadError(
+				"FILE_TOO_LARGE",
+				"单张图片不能超过 5 MiB，每门课合计不能超过 16 MiB。",
+				413,
+			);
 		}
 		const path = directory + "/" + image.name;
 		if (!paths.delete(path)) {
@@ -149,6 +188,7 @@ export async function readUpload(request: Request) {
 		}
 		assets.push({ path, ...(await readImage(image)) });
 	}
-	if (paths.size) throw new UploadError("MISSING_IMAGE", "缺少论文引用的图片：" + Array.from(paths).join("、"));
+	if (paths.size)
+		throw new UploadError("MISSING_IMAGE", "缺少论文引用的图片：" + Array.from(paths).join("、"));
 	return { title, fileName: file.name, markdown, assets };
 }
