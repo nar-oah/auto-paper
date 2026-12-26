@@ -57,7 +57,7 @@ export function paperTitleLines(title: string) {
 		width += gap + units;
 		gap = 0;
 		// Even the latest possible break must leave enough room for the rest.
-		if (width - breaks.at(-1)!.rightStart > lineWidth) {
+		if (width - breaks[breaks.length - 1].rightStart > lineWidth) {
 			throw new PaperTitleTooLongError("Paper title exceeds two lines");
 		}
 	}
