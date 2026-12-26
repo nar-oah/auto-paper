@@ -12,6 +12,9 @@ export default {
 			COURSE_SYNC: bindings.worker({
 				worker: 'auto-paper-course-sync'
 			}),
+			PAPER_MANAGEMENT: bindings.worker({
+				worker: 'auto-paper-paper-management'
+			}),
 			REQUIREMENT_ANALYSIS: bindings.worker({
 				worker: 'auto-paper-requirement-analysis'
 			})

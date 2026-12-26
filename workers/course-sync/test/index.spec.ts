@@ -155,6 +155,32 @@ afterEach(() => {
 });
 
 describe("course sync worker", () => {
+	it("preserves manual submission and paper data when a later catalog renames a course", async () => {
+		const s = simulation();
+		await s.start();
+		await s.drain();
+		await env.DB.batch([
+			env.DB.prepare(
+				"UPDATE courses SET submitted = 1, submitted_at = '2026-11-11 11:11:11' WHERE id = 1",
+			),
+			env.DB.prepare(`INSERT INTO papers (course_id, title, file_name, markdown_key, assets, version, sha256)
+				VALUES (1, '标题', '原名.md', 'papers/1/v1/原名.md', '{}', 'v1', ?)`).bind("a".repeat(64)),
+		]);
+		s.school.courses = () => result([{ id: 1, name: "新课程名" }]);
+		const run = await s.start();
+		await s.drain();
+		expect(
+			await env.DB.prepare(`SELECT c.name, c.last_run_id, c.submitted, c.submitted_at, p.version
+			FROM courses c JOIN papers p ON p.course_id = c.id WHERE c.id = 1`).first(),
+		).toEqual({
+			name: "新课程名",
+			last_run_id: run,
+			submitted: 1,
+			submitted_at: "2026-11-11 11:11:11",
+			version: "v1",
+		});
+	});
+
 	it("stores prompt text in D1, shares analysis across tabs and retains the original Word download", async () => {
 		const s = simulation();
 		s.school.chapters = () => result([{ nodeList: [{ ...exam, tabFile: true }, work] }]);

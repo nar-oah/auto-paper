@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { ActionData, PageData } from './$types';
+	import type { ActionData } from './$types';
+	import type { Course, PaperAction } from './paper';
 	import AnalysisFeedback from './AnalysisFeedback.svelte';
 	import RequirementDetails from './RequirementDetails.svelte';
 	import SyncStatus from './SyncStatus.svelte';
@@ -12,19 +13,20 @@
 		'bg-orange-50 text-orange-600'
 	];
 
-	type Course = NonNullable<PageData['courses']>[number];
 	let {
 		course,
 		index,
 		busy = false,
 		submitting = null,
-		feedback = null
+		feedback = null,
+		onPaper
 	}: {
 		course: Course;
 		index: number;
 		busy?: boolean;
 		submitting?: string | null;
 		feedback?: ActionData;
+		onPaper?: (action: PaperAction) => void;
 	} = $props();
 </script>
 
@@ -57,6 +59,63 @@
 		</div>
 		<SyncStatus status={course.syncStatus} />
 	</header>
+	{#if course.paperReady}
+		<div class="mx-5 mb-4 rounded-xl bg-slate-50 px-3.5 py-3 text-sm leading-5 sm:mx-6">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<span class="text-slate-600">{course.paper ? '论文源文件' : '尚未上传论文'}</span>
+				<label
+					class="flex cursor-pointer items-center gap-1.5 font-medium"
+					title={course.submittedAt ? '提交于 ' + course.submittedAt : '标记提交不会上传论文'}
+				>
+					<input
+						type="checkbox"
+						checked={course.submitted}
+						disabled={busy}
+						class="m-0 size-4 cursor-pointer accent-blue-600"
+						onchange={(event) => {
+							event.currentTarget.checked = course.submitted;
+							onPaper?.('submission');
+						}}
+					/>
+					已提交
+				</label>
+			</div>
+			{#if course.paper}
+				<p class="mb-0 mt-2 font-medium [overflow-wrap:anywhere]">{course.paper.title}</p>
+				<p class="mb-0 mt-1 text-xs text-slate-500 tabular-nums">
+					上传于 {course.paper.uploadedAt}
+				</p>
+			{/if}
+			<div class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+				<button
+					class="cursor-pointer bg-transparent p-0 text-sm text-blue-700 hover:underline disabled:opacity-60"
+					type="button"
+					disabled={busy}
+					onclick={() => onPaper?.('upload')}
+				>
+					{course.paper ? '重新上传' : '上传论文'}
+				</button>
+				{#if course.paper}
+					<button
+						class="cursor-pointer bg-transparent p-0 text-sm text-blue-700 hover:underline disabled:opacity-60"
+						type="button"
+						disabled={busy}
+						onclick={() => onPaper?.('download')}
+					>
+						下载源文件
+					</button>
+					<button
+						class="ml-auto cursor-pointer bg-transparent p-0 text-sm text-red-700 hover:underline disabled:opacity-60"
+						type="button"
+						disabled={busy}
+						onclick={() => onPaper?.('delete')}
+					>
+						删除
+					</button>
+				{/if}
+			</div>
+		</div>
+	{/if}
 	<div class="mx-5 flex flex-1 flex-col border-t border-slate-100 pt-4 sm:mx-6">
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<h3 class="m-0 flex items-center gap-2 text-sm font-medium">

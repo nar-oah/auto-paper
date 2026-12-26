@@ -2,5 +2,12 @@
 	"name": "@auto-paper/analysis-schedule",
 	"private": true,
 	"type": "module",
-	"exports": "./schedule.ts"
+	"exports": {
+		".": "./schedule.ts",
+		"./result": "./result.ts",
+		"./current": "./current.ts"
+	},
+	"dependencies": {
+		"zod": "^4.6.7"
+	}
 }

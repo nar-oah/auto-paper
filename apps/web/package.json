@@ -54,5 +54,8 @@
 			"version": "^24.22.3",
 			"onFail": "download"
 		}
+	},
+	"dependencies": {
+		"fflate": "^0.8.4"
 	}
 }

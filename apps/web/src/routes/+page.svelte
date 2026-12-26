@@ -8,6 +8,8 @@
 	import AnalysisFeedback from './AnalysisFeedback.svelte';
 	import CourseCard from './CourseCard.svelte';
 	import SyncStatus from './SyncStatus.svelte';
+	import PaperTools from './PaperTools.svelte';
+	import type { Course, PaperAction } from './paper';
 	import { isSyncing } from './sync';
 
 	let { data, form }: PageProps = $props();
@@ -15,7 +17,18 @@
 	let submitting = $state<string | null>(null);
 	let networkError = $state<ActionData>(null);
 	let feedback = $derived(submitting ? null : (networkError ?? form));
-	let busy = $derived(refreshing || submitting !== null);
+	let paperTools = $state<{ run(action: PaperAction, course: Course): void }>();
+	let paperBusy = $state(false);
+	let busy = $derived(refreshing || submitting !== null || paperBusy);
+	let groups = $derived.by(() => {
+		const courses = data.courses ?? [];
+		return [
+			{ name: '待编写', items: courses.filter((c) => c.paperReady && !c.submitted && !c.paper) },
+			{ name: '待提交', items: courses.filter((c) => c.paperReady && !c.submitted && c.paper) },
+			{ name: '论文状态待刷新', items: courses.filter((c) => !c.paperReady) },
+			{ name: '已提交', items: courses.filter((c) => c.submitted) }
+		].filter((group) => group.items.length);
+	});
 	let syncBeforeRefresh = $state(untrack(() => !!form?.syncMessage));
 	let syncing = $derived(isSyncing(data.latest, syncBeforeRefresh));
 	let analyzing = $derived(data.courses?.some((course) => course.analyzing));
@@ -192,11 +205,31 @@
 			</div>
 
 			{#if data.courses && data.courses.length}
-				<div class="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
-					{#each data.courses as course, index (course.id)}
-						<CourseCard {course} {index} {busy} {submitting} {feedback} />
-					{/each}
-				</div>
+				<PaperTools courses={data.courses} {busy} bind:pending={paperBusy} bind:this={paperTools} />
+				{#each groups as group (group.name)}
+					<section class="mb-8">
+						<h2 class="mb-3 mt-0 flex items-center gap-2 text-lg font-semibold">
+							{group.name}
+							<span
+								class="rounded-full bg-slate-200/70 px-2 text-xs text-slate-600 tabular-nums leading-5"
+							>
+								{group.items.length}
+							</span>
+						</h2>
+						<div class="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
+							{#each group.items as course, index (course.id)}
+								<CourseCard
+									{course}
+									{index}
+									{busy}
+									{submitting}
+									{feedback}
+									onPaper={(action: PaperAction) => paperTools?.run(action, course)}
+								/>
+							{/each}
+						</div>
+					</section>
+				{/each}
 			{:else}
 				<section
 					class="flex flex-col items-center rounded-2xl border border-[#e2e8f2] bg-white px-5 py-18 text-center shadow-[0_3px_12px_#18336406] sm:py-24"
