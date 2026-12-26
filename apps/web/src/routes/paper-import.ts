@@ -89,7 +89,7 @@ export async function preparePapers(
 		const source = entries.get(fileName)!;
 		if (source.size > MiB) return { fileName, error: 'Markdown 不能超过 1 MiB。' };
 		const body = new FormData();
-		body.set('markdown', source);
+		body.set('markdown', source, fileName);
 		let count = 0;
 		let size = source.size;
 		for (const [path, image] of entries) {
@@ -102,7 +102,7 @@ export async function preparePapers(
 					fileName,
 					error: '每门最多 20 张图片，每张不超过 5 MiB，源文件合计不超过 16 MiB。'
 				};
-			body.append('images', image);
+			body.append('images', image, image.name);
 		}
 		return { fileName, courseId: course.id, body };
 	});
