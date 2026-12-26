@@ -1,4 +1,5 @@
-import { lexer, Parser, type Tokens } from "marked";
+import { lexer, Parser } from "marked";
+import type { Tokens } from "marked";
 
 const calendar = new Intl.DateTimeFormat("en", {
 	timeZone: "Asia/Shanghai",
@@ -25,8 +26,6 @@ export function paperTitle(markdown: string): string | undefined {
 		return undefined;
 	}
 	const parser = new Parser();
-	return (
-		parser.parseInline(heading.tokens, parser.textRenderer).replaceAll("\n", " ").trim() ||
-		undefined
-	);
+	const title = parser.parseInline(heading.tokens, parser.textRenderer);
+	return title.replaceAll("\n", " ").trim() || undefined;
 }
