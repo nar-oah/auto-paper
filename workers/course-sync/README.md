@@ -119,7 +119,7 @@ const result = await response.json();
 - D1 部分唯一索引限制同一时间只有一个运行中的批次。启动时若旧批次两小时没有进展，会将其标为 `SYNC_TIMEOUT` 并清除会话。这项检查由下一次启动触发。
 - 登录与所有学校 API 共用 tough-cookie 会话。通过 SHA-256 将高熵 `SESSION_KEY` 转为 AES-256 密钥，再用 AES-GCM、随机 12 字节 IV 和批次 ID 附加认证数据加密 CookieJar 与 token。每次保存更新密文，结束时清空。队列消息只含任务 UUID 和进度版本。
 - 同一节点分别检查 `tabFile`、`tabExam` 和 `tabWork`，只处理严格为 `true` 的入口。考试和作业从列表链接提取 `examId` 或 `workId`，只读取可开始（`flag=0`）和进行中（`flag=1`）的任务。仅在可开始且入口页显示有效的开始按钮时请求开始，结果不确定时不重发。不会答题、提交或访问题目正文中的链接。
-- 考试和作业每项预留最多 4 次学校请求、1 次 D1 写入及 4 次分析投递和异常处理操作。正文按 UTF-8 计算 SHA-256 和大小，直接进入分析，无需 Word 解析或 R2。
+- 考试和作业每项预留最多 4 次学校请求、2 次 D1 写入及 4 次分析投递和异常处理操作。开始前先保存游标标记，防止消息重投时重复开始。正文按 UTF-8 计算 SHA-256 和大小，直接进入分析，无需 Word 解析或 R2。
 - 章节或资料接口明确返回 `status: false` 且提示“课程已结束”时，停止读取该课剩余节点，保留课程并按处理完成计数。没有附件节点的课程也正常完成。其他缺少列表或分页信息的异常仍记录为 `INVALID_RESPONSE`。
 - 课程清单和课程任务在一次 D1 事务中写入，每次最多投递 100 门。主队列保持 `max_batch_size=1`、`max_concurrency=1`。续接先入队再提交新进度，依赖主队列串行消费，请勿独立提高并发。旧版本和已完成任务的重复消息会被忽略。
 - 每次扫描按 28 次操作分配预算，额外预留登录、状态、排队和汇总开销。每个 Word 候选按最多 3 次 GET、2 次 R2 操作、1 次附件写入和 4 次分析投递及异常记录操作预留预算。大课程保存节点列表、当前节点、页码和页内偏移。页中续接会重读当前页，若学校在同步途中变更分页顺序，可能漏项或重复读取，可再次同步核对。参见 [Workers 限制](https://developers.cloudflare.com/workers/platform/limits/)、[D1 限制](https://developers.cloudflare.com/d1/platform/limits/)及 [Queues 限制](https://developers.cloudflare.com/queues/platform/limits/)。

@@ -13,7 +13,7 @@ interface Cursor {
 	offset: number;
 	failed?: boolean;
 	renewed?: boolean;
-	started?: number;
+	startedId?: number;
 	pendingAnalysis?: { sha256: string; nodeId: number; materialId: number };
 }
 
@@ -43,14 +43,28 @@ function materialRow(
 // Publication includes claiming an analysis, sending it and recording a failure in both services.
 const SCAN_BUDGET = 28;
 const ANALYSIS_COST = 4;
-const DOCUMENT_COST = 3 + 2 + 1 + ANALYSIS_COST; // GETs, R2, material row, publication
-const ASSESSMENT_COST = 4 + 1 + ANALYSIS_COST; // Entry, start, paper, fallback, material row, publication
+// Before the material row and publication: 3 GETs + 2 R2 calls, or 4 school requests + a start checkpoint.
+const ITEM_COST = 5 + 1 + ANALYSIS_COST;
 
 async function scan(
 	env: Env, task: Task, platform: Platform, cursor: Cursor, writes: D1PreparedStatement[], lastAttempt: boolean,
 ): Promise<boolean> {
 	const courseId = task.course_id!;
 	let remaining = SCAN_BUDGET;
+	async function markStarted(assessmentId: number) {
+		// Persist before the state-changing GET, even if delivery is interrupted and the list still shows flag 0.
+		if (cursor.startedId === assessmentId) throw new SyncError('IN_PROGRESS_NO_PROMPT');
+		const result = await env.DB.prepare(`
+			UPDATE sync_tasks SET cursor = ? WHERE id = ? AND ${activeRevision}
+		`).bind(JSON.stringify({ ...cursor, startedId: assessmentId }), task.id, task.id, task.revision).run();
+		if (!result.meta.changes) throw new SyncError('TASK_CLOSED');
+		cursor.startedId = assessmentId;
+	}
+	function itemFailure(error: unknown) {
+		const failure = syncError(error);
+		if (failure.code === 'SESSION_EXPIRED' || failure.code === 'COURSE_ENDED' || (failure.retryable && !lastAttempt)) throw failure;
+		return failure.code;
+	}
 	async function publish(pending: NonNullable<Cursor['pendingAnalysis']>) {
 		try {
 			await schedule(env, { source: 'sync', hashes: [pending.sha256] });
@@ -75,8 +89,7 @@ async function scan(
 		const node = cursor.nodes[cursor.node];
 		const kind = node.kind ?? 'material'; // Older cursors only contain attachment nodes.
 		const assessment = kind !== 'material';
-		const cost = assessment ? ASSESSMENT_COST : DOCUMENT_COST;
-		if (remaining <= cost) return false;
+		if (remaining <= ITEM_COST) return false;
 		remaining--;
 		let list: (Material | Assessment)[];
 		let pageCount = 1;
@@ -84,10 +97,9 @@ async function scan(
 			try {
 				list = await platform.assessments(kind, node.id, courseId);
 			} catch (error) {
-				const failure = syncError(error);
-				if (failure.code === 'SESSION_EXPIRED' || failure.code === 'COURSE_ENDED' || (failure.retryable && !lastAttempt)) throw failure;
-				if (failure.code !== 'ASSESSMENT_NOT_OPEN') {
-					writes.push(recordError(env.DB, task, failure.code, node.id));
+				const code = itemFailure(error);
+				if (code !== 'ASSESSMENT_NOT_OPEN') {
+					writes.push(recordError(env.DB, task, code, node.id));
 					cursor.failed = true;
 					remaining--;
 				}
@@ -97,7 +109,7 @@ async function scan(
 			({ list, pageCount } = await platform.materials(node.id, cursor.page));
 		}
 		while (cursor.offset < list.length) {
-			if (remaining < cost) return false;
+			if (remaining < ITEM_COST) return false;
 			const item = list[cursor.offset];
 			let extension: 'doc' | 'docx' | null = null;
 			let stored: Stored | undefined;
@@ -107,39 +119,33 @@ async function scan(
 						cursor.offset++;
 						continue;
 					}
-					remaining -= cost;
-					const content = await platform.assessmentContent(item, () => {
-						// The list can still show flag 0 when a paper read is retried.
-						if (cursor.started === item.id) throw new SyncError('IN_PROGRESS_NO_PROMPT');
-						cursor.started = item.id;
-					});
+					remaining -= ITEM_COST;
+					const content = await platform.assessmentContent(item, markStarted);
 					const bytes = new TextEncoder().encode(content);
 					const { sha256 } = await documentHash(bytes);
 					stored = { content, sha256, size: bytes.byteLength };
 				} else {
 					extension = wordExtension(item.fileName, item.uploadPath);
 					if (extension) {
-						remaining -= cost;
+						remaining -= ITEM_COST;
 						stored = await storeDocument(env.FILES, courseId, node.id, item, extension);
 					}
 				}
 			} catch (error) {
-				const failure = syncError(error);
-				if (failure.code === 'SESSION_EXPIRED' || failure.code === 'COURSE_ENDED' || (failure.retryable && !lastAttempt)) throw failure;
-				writes.push(recordError(env.DB, task, failure.code, node.id, item.id));
+				const code = itemFailure(error);
+				writes.push(recordError(env.DB, task, code, node.id, item.id));
 				if (!assessment && !extension) remaining--;
-				if (extension || failure.code !== 'FILE_TYPE_UNKNOWN') cursor.failed = true;
+				if (extension || code !== 'FILE_TYPE_UNKNOWN') cursor.failed = true;
 			}
 			// The independent analysis consumer may start as soon as the queue accepts the message.
 			if (assessment || extension) {
 				const result = await materialRow(env.DB, task, node, item, extension, stored).run();
 				if (!result.meta.changes) return true;
 			}
-			delete cursor.started;
 			cursor.offset++;
 			if (stored) await publish({ sha256: stored.sha256, nodeId: node.id, materialId: item.id });
 		}
-		delete cursor.started;
+		delete cursor.startedId;
 		cursor.offset = 0;
 		if (cursor.page < pageCount) cursor.page++;
 		else {

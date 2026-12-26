@@ -250,7 +250,7 @@ export class Platform {
 		});
 	}
 
-	async assessmentContent(task: Assessment, onStart: () => void): Promise<string> {
+	async assessmentContent(task: Assessment, onStart: (assessmentId: number) => Promise<void>): Promise<string> {
 		if (!this.token) throw new SyncError('SESSION_EXPIRED');
 		if (task.flag !== 0 && task.flag !== 1) throw new SyncError('ASSESSMENT_NOT_AVAILABLE');
 		if (!task.assessmentId) throw new SyncError('INVALID_RESPONSE');
@@ -277,7 +277,7 @@ export class Platform {
 		const start = assessmentPath(landing.startHref, entry, task, true);
 
 		// This GET changes school state. Never replay it after an ambiguous response.
-		onStart();
+		await onStart(task.assessmentId);
 		const data = await this.request(start, undefined, {
 			Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest',
 		}).then(json).catch((error) => {
