@@ -29,3 +29,7 @@ SELECT course_id, node_id, node_name, id, name, file_name, upload_path, extensio
 DROP TABLE materials;
 ALTER TABLE materials_new RENAME TO materials;
 CREATE INDEX materials_by_hash ON materials(sha256) WHERE status = 'downloaded';
+
+ALTER TABLE sync_errors ADD COLUMN kind TEXT;
+DROP INDEX unique_error;
+CREATE UNIQUE INDEX unique_error ON sync_errors(task_id, IFNULL(node_id, 0), IFNULL(kind, 'material'), IFNULL(material_id, 0), code);

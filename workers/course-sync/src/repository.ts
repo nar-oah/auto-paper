@@ -1,4 +1,4 @@
-import type { Course } from './platform';
+import type { Course, Source } from './platform';
 
 export interface Task {
 	id: string;
@@ -46,11 +46,13 @@ export async function saveCatalog(db: D1Database, task: Task, courses: Course[],
 	]);
 }
 
-export function recordError(db: D1Database, task: Task, code: string, nodeId: number | null = null, materialId: number | null = null) {
+export function recordError(
+	db: D1Database, task: Task, code: string, nodeId: number | null = null, materialId: number | null = null, kind: Source['kind'] | null = null,
+) {
 	return db.prepare(`
-		INSERT OR IGNORE INTO sync_errors (run_id, task_id, course_id, node_id, material_id, code)
-		SELECT ?, ?, ?, ?, ?, ? WHERE ${activeRevision}
-	`).bind(task.run_id, task.id, task.course_id, nodeId, materialId, code, task.id, task.revision);
+		INSERT OR IGNORE INTO sync_errors (run_id, task_id, course_id, node_id, material_id, kind, code)
+		SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${activeRevision}
+	`).bind(task.run_id, task.id, task.course_id, nodeId, materialId, kind, code, task.id, task.revision);
 }
 
 // Derive counters from final states, so repeated deliveries never increment them twice.

@@ -14,7 +14,7 @@ interface Cursor {
 	failed?: boolean;
 	renewed?: boolean;
 	startedId?: number;
-	pendingAnalysis?: { sha256: string; nodeId: number; materialId: number };
+	pendingAnalysis?: { sha256: string; nodeId: number; materialId: number; kind: Source['kind'] };
 }
 
 type Stored = { key?: string; content?: string; sha256: string; size: number };
@@ -73,7 +73,7 @@ async function scan(
 				cursor.pendingAnalysis = pending;
 				throw new SyncError('ANALYSIS_QUEUE_SEND', true);
 			}
-			writes.push(recordError(env.DB, task, 'ANALYSIS_QUEUE_SEND', pending.nodeId, pending.materialId));
+			writes.push(recordError(env.DB, task, 'ANALYSIS_QUEUE_SEND', pending.nodeId, pending.materialId, pending.kind));
 		}
 		delete cursor.pendingAnalysis;
 	}
@@ -99,7 +99,7 @@ async function scan(
 			} catch (error) {
 				const code = itemFailure(error);
 				if (code !== 'ASSESSMENT_NOT_OPEN') {
-					writes.push(recordError(env.DB, task, code, node.id));
+					writes.push(recordError(env.DB, task, code, node.id, null, kind));
 					cursor.failed = true;
 					remaining--;
 				}
@@ -133,7 +133,7 @@ async function scan(
 				}
 			} catch (error) {
 				const code = itemFailure(error);
-				writes.push(recordError(env.DB, task, code, node.id, item.id));
+				writes.push(recordError(env.DB, task, code, node.id, item.id, kind));
 				if (!assessment && !extension) remaining--;
 				if (extension || code !== 'FILE_TYPE_UNKNOWN') cursor.failed = true;
 			}
@@ -143,7 +143,7 @@ async function scan(
 				if (!result.meta.changes) return true;
 			}
 			cursor.offset++;
-			if (stored) await publish({ sha256: stored.sha256, nodeId: node.id, materialId: item.id });
+			if (stored) await publish({ sha256: stored.sha256, nodeId: node.id, materialId: item.id, kind });
 		}
 		delete cursor.startedId;
 		cursor.offset = 0;

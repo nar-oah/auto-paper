@@ -98,7 +98,7 @@ curl -sS -D - -o /dev/null "$base/courses/$course_id/materials/$node_id/$materia
 | --- | --- |
 | `POST /sync` | 无请求体。创建批次并投递发现任务，202 返回 `data.id`。已有运行中批次时返回 409 和 `error.id` |
 | `GET /sync/latest`、`GET /sync/:id` | 批次 ID、状态、课程总数、处理数、成功数、失败数、开始与结束时间、错误码 |
-| `GET /sync/:id/errors` | 按记录顺序返回任务、课程、节点、附件 ID、错误码和时间。无对应上下文的 ID 为 null |
+| `GET /sync/:id/errors` | 按记录顺序返回任务、课程、节点、资料来源和 ID、错误码及时间。无对应上下文的 ID 为 null |
 | `GET /courses` | 最新一次已取得课程列表的批次中，每门课的 `id`、`name`、`lastRunId`、`updatedAt`、`syncStatus`、`candidateCount` |
 | `GET /courses/:id/materials` | 当前批次的候选资料。`kind` 为 `material`、`exam` 或 `work`，`id` 为对应列表行 ID。考试和作业返回纯文本 `content`，文件名和扩展名为 null |
 | `GET /courses/:id/materials/:nodeId/:materialId/file` | 仅对当前批次已下载的 Word 附件返回原件流。使用私有缓存策略及附件下载响应头 |

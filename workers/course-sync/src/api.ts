@@ -33,7 +33,7 @@ async function syncStatus(db: D1Database, id: string, errors: boolean) {
 	if (!errors) return success(run);
 
 	const rows = await db.prepare(`SELECT task_id AS taskId, course_id AS courseId, node_id AS nodeId,
-		material_id AS materialId, code, created_at AS createdAt FROM sync_errors WHERE run_id = ? ORDER BY rowid`)
+		material_id AS materialId, kind, code, created_at AS createdAt FROM sync_errors WHERE run_id = ? ORDER BY rowid`)
 		.bind(parsed.data).all();
 	return success(rows.results);
 }

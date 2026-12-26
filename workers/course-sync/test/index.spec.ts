@@ -157,7 +157,7 @@ describe('course sync worker', () => {
 		expect(starts).toBe(1);
 		expect(s.run).toHaveBeenCalledTimes(2);
 		expect(await (await s.request('/sync/' + id + '/errors')).json()).toMatchObject({
-			data: [{ nodeId: exam.id, materialId: 5, code: 'IN_PROGRESS_NO_PROMPT' }, { code: 'MATERIAL_FAILURES' }],
+			data: [{ nodeId: exam.id, kind: 'exam', materialId: 5, code: 'IN_PROGRESS_NO_PROMPT' }, { code: 'MATERIAL_FAILURES' }],
 		});
 		expect(await (await s.request('/courses/1/materials')).json()).toMatchObject({ data: [
 			{ kind: 'work', status: 'downloaded' }, { kind: 'exam', status: 'failed', content: null },
