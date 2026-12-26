@@ -296,7 +296,7 @@ describe("course sync worker", () => {
 		expect(s.http).not.toHaveBeenCalled();
 		const busy = await s.request("/sync", "POST");
 		expect(busy.status).toBe(409);
-		expect(await busy.json()).toMatchObject({ error: { id } });
+		expect(await busy.json()).toMatchObject({ ok: false, error: { code: "SYNC_IN_PROGRESS", id } });
 		expect(s.pending).toHaveLength(1);
 		const discover = s.pending[0];
 		expect(await s.deliver()).toEqual([]);

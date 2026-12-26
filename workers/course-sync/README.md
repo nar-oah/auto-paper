@@ -77,7 +77,7 @@ curl -sS -D - -o /dev/null "$base/courses/$course_id/materials/$node_id/$materia
 
 | 请求                                                  | 返回值                                                                                                                                  |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /sync`                                          | 无请求体。创建批次并投递发现任务，202 返回 `data.id`。已有运行中批次时返回 409 和 `error.id`                                            |
+| `POST /sync`                                          | 无请求体。创建批次并投递发现任务，202 返回 `data.id`。已有批次时返回 409（`SYNC_IN_PROGRESS`）和 `error.id`                             |
 | `GET /sync/latest`、`GET /sync/:id`                   | 批次 ID、状态、课程总数、处理数、成功数、失败数、开始与结束时间、错误码                                                                 |
 | `GET /sync/:id/errors`                                | 按记录顺序返回任务、课程、节点、资料来源和 ID、错误码及时间。无对应上下文的 ID 为 null                                                  |
 | `GET /courses`                                        | 最新一次已取得课程列表的批次中，每门课的 `id`、`name`、`lastRunId`、`updatedAt`、`syncStatus`、`candidateCount`                         |
@@ -91,7 +91,9 @@ JSON 成功响应包含 `ok: true` 和 `data`，失败格式为 `{"ok":false,"er
 首页的“同步课程”通过 SvelteKit Server Action 调用现有绑定。Service Binding URL 的主机名仅用于构造请求，浏览器不直连此 Worker。请在站点入口限制访问权限。
 
 ```ts
-const response = await platform.env.COURSE_SYNC.fetch("https://course-sync/sync", {
+import { env } from "cloudflare:workers";
+
+const response = await env.COURSE_SYNC.fetch("https://course-sync/sync", {
 	method: "POST",
 });
 const result = await response.json();
