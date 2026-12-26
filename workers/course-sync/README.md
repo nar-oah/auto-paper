@@ -37,6 +37,8 @@ pnpm build:sync
 3. 完成 Cloudflare CLI 授权后，执行 `SYNC_REMOTE_AI=1 pnpm dev:sync`。仅 AI 使用远程绑定。请勿提交本地 Secrets、`.cloudflare/`、下载的文件或包含个人数据的日志。
 4. 在另一个终端运行 `pnpm verify:sync`。脚本向本机已启动的同步服务提交一次同步，轮询最多 30 分钟，并核对课程数、批次 ID 和各课程状态。仅全部成功时退出码为 0。指定其他端口时，启动和校验命令都追加 `--port 8788` 等相同参数。只启动服务可以手动检查接口，不会自动提交同步。
 
+旧联调脚本的 `--serve` 由 `pnpm dev:sync` 取代。需要独立的本地凭据时，在同步 Worker 目录使用 `.dev.vars.<mode>` 并通过 `pnpm dev:sync --mode <mode>` 选择。校验脚本不再读取 `SCHOOL_VARS` 或 Cloudflare 令牌，也不提供 `--rest` 代理。真实推理统一使用 Worker 的 AI 绑定。
+
 ### 验证码推理与排查
 
 Worker 把学校返回的原始 PNG 编为 `data:image/png;base64,...`，在同一条 `user` 消息的 `content` 数组中发送文字提示和 `image_url.url`。实测图片为 90×40，无需放大。Gemma 使用 `temperature: 0`、`chat_template_kwargs.enable_thinking: false`、`max_completion_tokens: 16`。从 `choices[0].message.content` 去除首尾空白，只提交四位 ASCII 字母或数字，保留大小写。模型耗时上限为 20 秒。
