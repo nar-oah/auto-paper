@@ -1,3 +1,4 @@
+import { decodeHTMLStrict } from "entities";
 import { lexer, Parser } from "marked";
 import type { Tokens } from "marked";
 
@@ -26,6 +27,9 @@ export function paperTitle(markdown: string): string | undefined {
 		return undefined;
 	}
 	const parser = new Parser();
+	// Decode entities once in ordinary text, leaving escapes and code spans literal.
+	parser.textRenderer.text = (token) =>
+		token.type === "text" ? decodeHTMLStrict(token.raw) : token.text;
 	const title = parser.parseInline(heading.tokens, parser.textRenderer);
 	return title.replaceAll("\n", " ").trim() || undefined;
 }

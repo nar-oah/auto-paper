@@ -1,5 +1,6 @@
 import { reset } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
+import Docxtemplater from "docxtemplater";
 import PizZip from "pizzip";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import worker from "../src/index";
@@ -64,6 +65,9 @@ it("rejects invalid JSON, missing fields and unsafe R2 keys before writing", asy
 			paperId,
 		})),
 		{ ...input, courseName: " " },
+		{ ...input, courseName: "A\u0000B" },
+		{ ...input, courseName: "A\uD800" },
+		{ ...input, markdown: "# A\uFFFE" },
 		{ ...input, markdown: null },
 		{ ...input, markdown: "\n" },
 	]) {
@@ -72,12 +76,18 @@ it("rejects invalid JSON, missing fields and unsafe R2 keys before writing", asy
 	expect((await env.FILES.list()).objects).toEqual([]);
 });
 
-it("does not write a cover without an H1 or when the template cannot render", async () => {
+it("does not write a cover without an H1", async () => {
 	const missing = request({ ...input, markdown: "~~~\n# 示例\n~~~\n## 摘要" });
 	await expectFailure(await exports.default.fetch(missing), 400, "MISSING_PAPER_TITLE");
-	// Docxtemplater rejects control characters that XML cannot represent.
-	const invalid = request({ ...input, courseName: "private\u0000data" });
-	await expectFailure(await exports.default.fetch(invalid), 500, "TEMPLATE_RENDER_FAILED");
+	expect((await env.FILES.list()).objects).toEqual([]);
+});
+
+it("does not write or expose details when rendering fails", async ({ onTestFinished }) => {
+	const render = vi.spyOn(Docxtemplater.prototype, "render").mockImplementationOnce(() => {
+		throw new Error("private details");
+	});
+	onTestFinished(() => render.mockRestore());
+	await expectFailure(await worker.fetch(request(input), env), 500, "TEMPLATE_RENDER_FAILED");
 	expect((await env.FILES.list()).objects).toEqual([]);
 });
 

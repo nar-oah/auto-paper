@@ -42,6 +42,10 @@ describe("paper title", () => {
 		expect(paperTitle("城市更新\n与公共空间\n===\n\n# 后续章节")).toBe("城市更新 与公共空间");
 	});
 
+	it("decodes entities in text while preserving literal code and escapes", () => {
+		expect(paperTitle("# **A &amp; B** &#x4e00; `&lt;` \\&gt;")).toBe("A & B 一 &lt; &gt;");
+	});
+
 	it.each(["## 摘要", "#无空格", "#   ", "正文\n---", "```md\n# 未闭合代码"])(
 		"rejects a missing or empty title in %s",
 		(markdown) => {

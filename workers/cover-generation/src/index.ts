@@ -3,9 +3,11 @@ import { renderCover } from "./cover";
 import { paperTitle } from "./fields";
 
 const contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+// XML 1.0 Char production, including supplementary Unicode characters.
+const xmlText = z.string().trim().regex(/^[\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]+$/u);
 const coverRequest = z.object({
 	paperId: z.string().regex(/^(?!\.{1,2}$)[^\s/\\\p{Cc}\p{Cs}]+$/u),
-	courseName: z.string().trim().min(1),
+	courseName: xmlText,
 	markdown: z.string().regex(/\S/),
 });
 
@@ -41,6 +43,9 @@ export default {
 			const title = paperTitle(markdown);
 			if (!title) {
 				return failure(400, "MISSING_PAPER_TITLE");
+			}
+			if (!xmlText.safeParse(title).success) {
+				return failure(400, "INVALID_PARAMETER");
 			}
 			cover = renderCover(courseName, title, new Date());
 		} catch {
