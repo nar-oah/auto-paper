@@ -4,7 +4,12 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig({
 	// The local Service Binding forwards the Web Worker’s request Host to Vite.
-	server: { allowedHosts: ["requirement-analysis"] },
+	server: {
+		host: "127.0.0.1",
+		port: 8791,
+		strictPort: true,
+		allowedHosts: ["requirement-analysis"],
+	},
 	plugins: [
 		cloudflare({
 			persistState: { path: "../../.cloudflare/state" },

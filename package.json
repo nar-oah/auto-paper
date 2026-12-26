@@ -6,8 +6,8 @@
   "private": true,
   "scripts": {
     "dev:web": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.cloudflare/registry}\" pnpm --dir apps/web run dev",
-    "dev:sync": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.cloudflare/registry}\" pnpm --dir workers/course-sync run dev -- --host 127.0.0.1 --port 8787",
-    "dev:analysis": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.cloudflare/registry}\" pnpm --dir workers/requirement-analysis run dev -- --host 127.0.0.1 --port 8791",
+    "dev:sync": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.cloudflare/registry}\" pnpm --dir workers/course-sync run dev --",
+    "dev:analysis": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.cloudflare/registry}\" pnpm --dir workers/requirement-analysis run dev --",
     "db:list:local": "pnpm exec cf d1 migrations list 1b2c7d6f-3a1a-4f54-9d4e-d9de429315d2 --local --persist-to .cloudflare/state",
     "db:migrate:local": "pnpm exec cf d1 migrations apply 1b2c7d6f-3a1a-4f54-9d4e-d9de429315d2 --local --persist-to .cloudflare/state",
     "db:list:remote": "pnpm exec cf d1 migrations list 1b2c7d6f-3a1a-4f54-9d4e-d9de429315d2",

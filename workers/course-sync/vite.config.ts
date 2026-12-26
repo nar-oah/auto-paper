@@ -4,7 +4,7 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig({
 	// The local Service Binding forwards the Web Worker’s request Host to Vite.
-	server: { allowedHosts: ["course-sync"] },
+	server: { host: "127.0.0.1", port: 8787, strictPort: true, allowedHosts: ["course-sync"] },
 	plugins: [
 		cloudflare({
 			persistState: { path: "../../.cloudflare/state" },

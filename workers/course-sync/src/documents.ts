@@ -57,7 +57,9 @@ async function readFile(response: Response): Promise<Uint8Array> {
 	// The length header may be absent, compressed or inaccurate.
 	let bytes = new Uint8Array(length > 0 ? length : 0);
 	let size = 0;
-	for await (const chunk of response.body as ReadableStream<Uint8Array>) {
+	// oxlint-disable-next-line typescript/no-unsafe-assignment -- Fetch bodies stream bytes, but workerd declares ReadableStream<any>.
+	const body: ReadableStream<Uint8Array> = response.body;
+	for await (const chunk of body) {
 		const end = size + chunk.byteLength;
 		if (end > MAX_FILE_SIZE) {
 			throw new SyncError("FILE_TOO_LARGE");

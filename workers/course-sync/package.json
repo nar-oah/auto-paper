@@ -6,10 +6,10 @@
 		"dev": "pnpm exec cf dev",
 		"build": "pnpm exec cf build",
 		"deploy": "pnpm exec cf deploy",
-		"check": "pnpm exec cf workers types && vp check",
+		"check": "pnpm run typecheck && vp check",
 		"format": "vp fmt",
 		"test": "vp test",
-		"typecheck": "pnpm exec cf workers types && vp check --no-fmt --no-lint",
+		"typecheck": "pnpm exec cf workers types && tsc --noEmit",
 		"verify:sync": "node scripts/verify-sync.mjs"
 	},
 	"dependencies": {
