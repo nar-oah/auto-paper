@@ -1,0 +1,6 @@
+{
+	"name": "@auto-paper/analysis-schedule",
+	"private": true,
+	"type": "module",
+	"exports": "./schedule.ts"
+}

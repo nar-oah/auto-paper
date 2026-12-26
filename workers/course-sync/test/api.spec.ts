@@ -1,5 +1,5 @@
-import { env } from 'cloudflare:test';
-import { describe, expect, it } from 'vitest';
+import { env } from 'cloudflare:workers';
+import { describe, expect, it } from 'vite-plus/test';
 import { handleRequest } from '../src/api';
 
 function request(path: string, method = 'GET') {

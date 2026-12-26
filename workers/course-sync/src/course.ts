@@ -1,4 +1,4 @@
-import { schedule } from '../../requirement-analysis/src/schedule';
+import { schedule } from '@auto-paper/analysis-schedule';
 import type { Assessment } from './assessment';
 import { documentHash, storeDocument, wordExtension } from './documents';
 import { syncError, SyncError } from './errors';

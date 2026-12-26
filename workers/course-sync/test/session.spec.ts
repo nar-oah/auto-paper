@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { seal, unseal } from '../src/session';
 
 describe('临时会话', () => {

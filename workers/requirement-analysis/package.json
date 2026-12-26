@@ -3,15 +3,16 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"dev": "cf dev",
-		"build": "cf build",
-		"deploy": "cf deploy",
-		"check": "cf workers types && vp check",
+		"dev": "pnpm exec cf dev",
+		"build": "pnpm exec cf build",
+		"deploy": "pnpm exec cf deploy",
+		"check": "pnpm exec cf workers types && vp check",
 		"format": "vp fmt",
 		"test": "vp test",
-		"typecheck": "cf workers types && vp check --no-fmt --no-lint"
+		"typecheck": "pnpm exec cf workers types && vp check --no-fmt --no-lint"
 	},
 	"dependencies": {
+		"@auto-paper/analysis-schedule": "workspace:*",
 		"word-extractor": "^1.0.4",
 		"zod": "^4.6.7"
 	},

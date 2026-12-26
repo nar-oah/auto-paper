@@ -18,8 +18,8 @@
 		"format": "prettier --write .",
 		"test:unit": "vitest",
 		"test": "pnpm run test:unit --run",
-		"deploy": "cf deploy",
-		"cf-typegen": "cf workers types"
+		"deploy": "pnpm exec cf deploy",
+		"cf-typegen": "pnpm exec cf workers types"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

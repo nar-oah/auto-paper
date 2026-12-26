@@ -32,11 +32,21 @@ async function verify(port) {
 		progress = summary;
 		if (status === "running") continue;
 		const errors = await request(`/sync/${id}/errors`);
-		console.log("课程与错误码", [...new Set(errors.map(({ courseId, code }) => `${courseId ?? "-"} ${code}`))]);
+		console.log("课程与错误码", [
+			...new Set(errors.map(({ courseId, code }) => `${courseId ?? "-"} ${code}`)),
+		]);
 		if (status !== "succeeded") return false;
 		const courses = await request("/courses");
-		console.log("课程数", courses.length, "候选资料数", courses.reduce((sum, c) => sum + c.candidateCount, 0));
-		return courses.length === totalCourses && courses.every((c) => c.lastRunId === id && c.syncStatus === "succeeded");
+		console.log(
+			"课程数",
+			courses.length,
+			"候选资料数",
+			courses.reduce((sum, c) => sum + c.candidateCount, 0),
+		);
+		return (
+			courses.length === totalCourses &&
+			courses.every((c) => c.lastRunId === id && c.syncStatus === "succeeded")
+		);
 	}
 	console.error("等待同步超时");
 	return false;
@@ -52,7 +62,10 @@ try {
 	if (error.code?.startsWith("ERR_PARSE_ARGS_") || error.message === "INVALID_PORT") {
 		console.error("用法：pnpm run verify:sync [--port 8787]。请先单独启动本地同步服务。");
 	} else {
-		console.error("联调未完成，请检查本地同步服务、数据库迁移和运行中的批次。", known.includes(error.message) ? error.message : "");
+		console.error(
+			"联调未完成，请检查本地同步服务、数据库迁移和运行中的批次。",
+			known.includes(error.message) ? error.message : "",
+		);
 	}
 	process.exitCode = 1;
 }

@@ -3,7 +3,7 @@ import { createExecutionContext, createMessageBatch, getQueueResult } from "clou
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import worker from "../src/index";
-import { ANALYSIS_VERSION, schedule as publish } from "../src/schedule";
+import { ANALYSIS_VERSION, schedule as publish } from "@auto-paper/analysis-schedule";
 import { doc, docx } from "./fixtures/word";
 
 const queue = "auto-paper-requirement-analysis";

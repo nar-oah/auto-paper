@@ -1,5 +1,5 @@
-import { env } from 'cloudflare:test';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { env } from 'cloudflare:workers';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { storeDocument, wordExtension } from '../src/documents';
 
 const origin = 'https://s3.taiskeji.com';

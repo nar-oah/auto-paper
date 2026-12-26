@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { Platform } from '../src/platform';
 
 const base = 'https://canvards.taiskeji.com';

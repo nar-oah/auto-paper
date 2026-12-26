@@ -1,11 +1,12 @@
-import { applyD1Migrations, reset, type D1Migration } from 'cloudflare:test';
-import { env } from 'cloudflare:workers';
-import { beforeEach } from 'vitest';
+import { applyD1Migrations, reset } from "cloudflare:test";
+import type { D1Migration } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { beforeEach } from "vite-plus/test";
 
 declare global {
 	namespace Cloudflare {
 		interface Env {
-			TEST_MIGRATIONS: D1Migration[];
+			TEST_MIGRATIONS: Array<D1Migration>;
 		}
 	}
 }

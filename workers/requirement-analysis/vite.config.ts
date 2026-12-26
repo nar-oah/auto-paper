@@ -7,7 +7,7 @@ export default defineConfig({
 	server: { allowedHosts: ["requirement-analysis"] },
 	plugins: [
 		cloudflare({
-			persistState: { path: "../course-sync/.wrangler/state" },
+			persistState: { path: "../../.cloudflare/state" },
 			remoteBindings: process.env.ANALYSIS_REMOTE_AI === "1",
 		}),
 	],
