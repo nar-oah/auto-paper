@@ -35,7 +35,9 @@ function pathSuffix(url: URL) {
 export function wordExtension(fileName: string, uploadPath: string): Extension | null {
 	const name = suffix(fileName);
 	const path = pathSuffix(downloadUrl(uploadPath));
-	if ((!name && !path) || (name && path && name !== path)) throw new SyncError("FILE_TYPE_UNKNOWN");
+	if ((!name && !path) || (name && path && name !== path)) {
+		throw new SyncError("FILE_TYPE_UNKNOWN");
+	}
 	const extension = path ?? name;
 	return extension === "doc" || extension === "docx" ? extension : null;
 }
@@ -55,9 +57,12 @@ async function readFile(response: Response): Promise<Uint8Array> {
 	// The length header may be absent, compressed or inaccurate.
 	let bytes = new Uint8Array(length > 0 ? length : 0);
 	let size = 0;
-	for await (const chunk of response.body) {
+	const body: ReadableStream<Uint8Array> = response.body;
+	for await (const chunk of body) {
 		const end = size + chunk.byteLength;
-		if (end > MAX_FILE_SIZE) throw new SyncError("FILE_TOO_LARGE");
+		if (end > MAX_FILE_SIZE) {
+			throw new SyncError("FILE_TOO_LARGE");
+		}
 		if (end > bytes.length) {
 			const larger = new Uint8Array(Math.min(MAX_FILE_SIZE, Math.max(end, bytes.length * 2)));
 			larger.set(bytes);
@@ -66,7 +71,9 @@ async function readFile(response: Response): Promise<Uint8Array> {
 		bytes.set(chunk, size);
 		size = end;
 	}
-	if (!size) throw new SyncError("INVALID_FILE");
+	if (!size) {
+		throw new SyncError("INVALID_FILE");
+	}
 	return bytes.subarray(0, size);
 }
 
@@ -75,15 +82,21 @@ async function download(uploadPath: string, extension: Extension) {
 	const signal = AbortSignal.timeout(30_000);
 	for (let redirects = 0; ; redirects++) {
 		const path = pathSuffix(url);
-		if (path && path !== extension) throw new SyncError("FILE_TYPE_UNKNOWN");
+		if (path && path !== extension) {
+			throw new SyncError("FILE_TYPE_UNKNOWN");
+		}
 
 		// Always use a fresh GET, without any of the school API session headers.
 		const response = await fetch(url.href, { redirect: "manual", signal, cache: "no-store" });
-		if (response.status === 200) return readFile(response);
+		if (response.status === 200) {
+			return readFile(response);
+		}
 		await response.body?.cancel();
 		if (REDIRECTS.has(response.status)) {
 			const location = response.headers.get("Location");
-			if (!location || redirects >= 2) {throw new SyncError("DOWNLOAD_REDIRECT");}
+			if (!location || redirects >= 2) {
+				throw new SyncError("DOWNLOAD_REDIRECT");
+			}
 			url = downloadUrl(location, url);
 		} else if (response.status === 408 || response.status === 429 || response.status >= 500) {
 			throw new SyncError("DOWNLOAD_UNAVAILABLE", true);
@@ -108,7 +121,7 @@ export async function storeDocument(
 	material: Material,
 	extension: Extension,
 ) {
-	const bytes = await download(material.uploadPath, extension).catch((error) => {
+	const bytes = await download(material.uploadPath, extension).catch((error: unknown) => {
 		throw error instanceof SyncError ? error : new SyncError("DOWNLOAD_NETWORK", true);
 	});
 	const { digest, sha256 } = await documentHash(bytes);

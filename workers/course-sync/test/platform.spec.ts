@@ -316,7 +316,8 @@ describe("assessment content", () => {
 		http.mockResolvedValueOnce(captcha()).mockResolvedValueOnce(loginResult());
 		await platform.login();
 		http.mockClear();
-		const [nodeId, assessmentId] = kind === "exam" ? [1_516_722, 1_009_364] : [1_516_719, 1_021_232];
+		const [nodeId, assessmentId] =
+			kind === "exam" ? [1_516_722, 1_009_364] : [1_516_719, 1_021_232];
 		const task = { id: 88, name: "期末论文", kind, nodeId, courseId: 9, assessmentId, flag: 0 };
 		const path = "/api/" + kind;
 		const ids = "nodeId=" + nodeId + "&" + kind + "Id=" + assessmentId;
@@ -365,8 +366,9 @@ describe("assessment content", () => {
 				[base + start, "GET", "manual"],
 				[base + entry + "&active=1", "GET", "manual"],
 			]);
-			if (kind === "work") {checkForm(http.mock.calls[1], entry, {});}
-			else {
+			if (kind === "work") {
+				checkForm(http.mock.calls[1], entry, {});
+			} else {
 				expect(http.mock.calls[1][1]?.body).toBe("{}");
 				expect(new Headers(http.mock.calls[1][1]?.headers).get("Content-Type")).toContain(
 					"application/json",

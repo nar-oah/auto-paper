@@ -23,7 +23,9 @@ function decode(value: string) {
 	return value.replaceAll(
 		/&(nbsp|amp|lt|gt|quot|apos|#(?:x[\da-f]+|\d+));/gi,
 		(match, name: string) => {
-			if (!name.startsWith("#")) {return entities[name.toLowerCase()];}
+			if (!name.startsWith("#")) {
+				return entities[name.toLowerCase()];
+			}
 			const cp =
 				name[1].toLowerCase() === "x" ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
 			return cp > 0 && cp <= 0x10_ff_ff ? String.fromCodePoint(cp) : match;
@@ -54,16 +56,21 @@ export function assessmentPath(link: string, entry: URL, task: Assessment, start
 	};
 	for (const [key, expected] of Object.entries(ids)) {
 		const values = url.searchParams.getAll(key);
-		if (start && key !== "courseId" && !values.length) {throw new SyncError("INCOMPLETE_START_URL");}
-		if (values.some((value) => value !== String(expected))) {throw new SyncError("TARGET_MISMATCH");}
+		if (start && key !== "courseId" && !values.length) {
+			throw new SyncError("INCOMPLETE_START_URL");
+		}
+		if (values.some((value) => value !== String(expected))) {
+			throw new SyncError("TARGET_MISMATCH");
+		}
 	}
 	return url.pathname + url.search;
 }
 
+const html = (value: string) =>
+	new Response(value, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+
 export async function readPage(body: string, token: string) {
 	let startHref = "";
-	const html = (value: string) =>
-		new Response(value, { headers: { "Content-Type": "text/html; charset=utf-8" } });
 	const cleaned = await new HTMLRewriter()
 		.on("#start-btn", {
 			element(el) {
@@ -88,7 +95,9 @@ export async function readPage(body: string, token: string) {
 		})
 		.transform(html(body))
 		.text();
-	if (startHref) {return { startHref, content: "" };}
+	if (startHref) {
+		return { startHref, content: "" };
+	}
 
 	// Read only the question after removing controls and inserting the paragraph breaks.
 	const parts: Array<string> = [];

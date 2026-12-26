@@ -17,7 +17,13 @@ export default defineConfig({
 		env: workersLint.env,
 		ignorePatterns: workersLint.ignorePatterns,
 		options: { typeAware: true, typeCheck: true },
+		rules: { eqeqeq: ["error", "always", { null: "ignore" }] },
 		overrides: [
+			{
+				// Keep test fixtures scoped to the suites that use them.
+				files: ["test/**"],
+				rules: { "unicorn/consistent-function-scoping": "off" },
+			},
 			{
 				// `import * as entrypoint` lets defineConfig infer the Worker's types.
 				// cf only reads the entrypoint's path and doesn't load the module.

@@ -2,8 +2,8 @@ import { z } from "zod";
 import { processCourse } from "./course";
 import { SyncError, syncError } from "./errors";
 import { Platform } from "./platform";
-import { abortRun, finishTask, loadTask, saveCatalog } from './repository';
-import type { Task } from './repository';
+import { abortRun, finishTask, loadTask, saveCatalog } from "./repository";
+import type { Task } from "./repository";
 import { seal, secretBytes } from "./session";
 
 const messageSchema = z.strictObject({ taskId: z.uuid(), revision: z.int().nonnegative() });
@@ -18,7 +18,9 @@ export async function startSync(env: Env) {
 		SELECT id FROM sync_runs WHERE status = 'running' AND touched_at < datetime('now', '-2 hours')
 	`)
 		.first<string>("id");
-	if (stale) {await abortRun(db, stale, "SYNC_TIMEOUT", "stale");}
+	if (stale) {
+		await abortRun(db, stale, "SYNC_TIMEOUT", "stale");
+	}
 
 	const id = crypto.randomUUID();
 	const taskId = crypto.randomUUID();
@@ -32,7 +34,9 @@ export async function startSync(env: Env) {
 			.bind(taskId, id),
 		db.prepare("SELECT id FROM sync_runs WHERE status = 'running'"),
 	]);
-	if (active.results[0].id !== id) {return { id: active.results[0].id, created: false };}
+	if (active.results[0].id !== id) {
+		return { id: active.results[0].id, created: false };
+	}
 	try {
 		await env.SYNC_QUEUE.send({ taskId, revision: 0 });
 	} catch {
@@ -85,8 +89,9 @@ async function discover(env: Env, task: Task) {
 	if (chunk.length) {
 		await env.SYNC_QUEUE.sendBatch(chunk.map(({ id }) => ({ body: { taskId: id, revision: 0 } })));
 	}
-	if (results.length > chunk.length)
-		{return continueTask(env, task, String(chunk.at(-1)!.course_id));}
+	if (results.length > chunk.length) {
+		return continueTask(env, task, String(chunk[chunk.length - 1].course_id));
+	}
 	await finishTask(env.DB, task, null);
 }
 
@@ -126,9 +131,13 @@ async function failOrRetry(
 
 async function consume(env: Env, message: Message, deadLetter: boolean) {
 	const parsed = messageSchema.safeParse(message.body);
-	if (!parsed.success) {return;}
+	if (!parsed.success) {
+		return;
+	}
 	const task = await loadTask(env.DB, parsed.data.taskId, parsed.data.revision);
-	if (!task) {return;} // Already finished, stale revision, or a closed run.
+	if (!task) {
+		return;
+	} // Already finished, stale revision, or a closed run.
 	if (deadLetter) {
 		await finishTask(env.DB, task, task.error ?? "DEAD_LETTER");
 		return;
@@ -142,17 +151,21 @@ async function consume(env: Env, message: Message, deadLetter: boolean) {
 		),
 	]);
 	try {
-		if (task.type === "discover") {return await discover(env, task);}
+		if (task.type === "discover") {
+			return await discover(env, task);
+		}
 		const result = await processCourse(env, task, message.attempts > MAX_RETRIES);
-		if (result.failure)
-			{return await failOrRetry(env, task, message, result.failure, result.cursor, result.writes);}
-		if (result.done)
-			{return await finishTask(
+		if (result.failure) {
+			return await failOrRetry(env, task, message, result.failure, result.cursor, result.writes);
+		}
+		if (result.done) {
+			return await finishTask(
 				env.DB,
 				task,
 				result.failed ? "MATERIAL_FAILURES" : null,
 				result.writes,
-			);}
+			);
+		}
 		await continueTask(env, task, result.cursor, result.writes);
 	} catch (error) {
 		const failure = syncError(error);

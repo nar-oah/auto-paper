@@ -29,7 +29,12 @@ export function loadTask(db: D1Database, id: string, revision: number) {
 		.first<Task>();
 }
 
-export async function saveCatalog(db: D1Database, task: Task, courses: Array<Course>, session: string) {
+export async function saveCatalog(
+	db: D1Database,
+	task: Task,
+	courses: Array<Course>,
+	session: string,
+) {
 	const rows = JSON.stringify(
 		courses.map((course) => ({ ...course, taskId: crypto.randomUUID() })),
 	);
@@ -151,8 +156,12 @@ export async function finishTask(
 	code: string | null,
 	writes: Array<D1PreparedStatement> = [],
 ) {
-	if (code && task.type === "discover") {return abortRun(db, task.run_id, code, task);}
-	if (code) {writes.push(recordError(db, task, code));}
+	if (code && task.type === "discover") {
+		return abortRun(db, task.run_id, code, task);
+	}
+	if (code) {
+		writes.push(recordError(db, task, code));
+	}
 	await db.batch([
 		...writes,
 		db

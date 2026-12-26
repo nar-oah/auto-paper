@@ -2,10 +2,10 @@ import { schedule } from "@auto-paper/analysis-schedule";
 import type { Assessment } from "./assessment";
 import { documentHash, storeDocument, wordExtension } from "./documents";
 import { syncError, SyncError } from "./errors";
-import { Platform } from './platform';
-import type { Material, Source } from './platform';
-import { activeRevision, recordError } from './repository';
-import type { Task } from './repository';
+import { Platform } from "./platform";
+import type { Material, Source } from "./platform";
+import { activeRevision, recordError } from "./repository";
+import type { Task } from "./repository";
 import { seal, unseal } from "./session";
 
 interface Cursor {
@@ -77,17 +77,22 @@ async function scan(
 	writes: Array<D1PreparedStatement>,
 	lastAttempt: boolean,
 ): Promise<boolean> {
+	// oxlint-disable-next-line typescript/no-non-null-assertion -- Only course tasks enter the scan.
 	const courseId = task.course_id!;
 	let remaining = SCAN_BUDGET;
 	async function markStarted(assessmentId: number) {
 		// Persist before the state-changing GET, even if delivery is interrupted and the list still shows flag 0.
-		if (cursor.startedId === assessmentId) {throw new SyncError("IN_PROGRESS_NO_PROMPT");}
+		if (cursor.startedId === assessmentId) {
+			throw new SyncError("IN_PROGRESS_NO_PROMPT");
+		}
 		const result = await env.DB.prepare(`
 			UPDATE sync_tasks SET cursor = ? WHERE id = ? AND ${activeRevision}
 		`)
 			.bind(JSON.stringify({ ...cursor, startedId: assessmentId }), task.id, task.id, task.revision)
 			.run();
-		if (!result.meta.changes) {throw new SyncError("TASK_CLOSED");}
+		if (!result.meta.changes) {
+			throw new SyncError("TASK_CLOSED");
+		}
 		cursor.startedId = assessmentId;
 	}
 	function itemFailure(error: unknown) {
@@ -96,8 +101,9 @@ async function scan(
 			failure.code === "SESSION_EXPIRED" ||
 			failure.code === "COURSE_ENDED" ||
 			(failure.retryable && !lastAttempt)
-		)
-			{throw failure;}
+		) {
+			throw failure;
+		}
 		return failure.code;
 	}
 	async function publish(pending: NonNullable<Cursor["pendingAnalysis"]>) {
@@ -133,7 +139,9 @@ async function scan(
 		const node = cursor.nodes[cursor.node];
 		const kind = node.kind ?? "material"; // Older cursors only contain attachment nodes.
 		const assessment = kind !== "material";
-		if (remaining <= ITEM_COST) {return false;}
+		if (remaining <= ITEM_COST) {
+			return false;
+		}
 		remaining--;
 		let list: Array<Material | Assessment>;
 		let pageCount = 1;
@@ -153,7 +161,9 @@ async function scan(
 			({ list, pageCount } = await platform.materials(node.id, cursor.page));
 		}
 		while (cursor.offset < list.length) {
-			if (remaining < ITEM_COST) {return false;}
+			if (remaining < ITEM_COST) {
+				return false;
+			}
 			const item = list[cursor.offset];
 			let extension: "doc" | "docx" | null = null;
 			let stored: Stored | undefined;
@@ -178,22 +188,30 @@ async function scan(
 			} catch (error) {
 				const code = itemFailure(error);
 				writes.push(recordError(env.DB, task, code, node.id, item.id, kind));
-				if (!assessment && !extension) {remaining--;}
-				if (extension || code !== "FILE_TYPE_UNKNOWN") {cursor.failed = true;}
+				if (!assessment && !extension) {
+					remaining--;
+				}
+				if (extension || code !== "FILE_TYPE_UNKNOWN") {
+					cursor.failed = true;
+				}
 			}
 			// The independent analysis consumer may start as soon as the queue accepts the message.
 			if (assessment || extension) {
 				const result = await materialRow(env.DB, task, node, item, extension, stored).run();
-				if (!result.meta.changes) {return true;}
+				if (!result.meta.changes) {
+					return true;
+				}
 			}
 			cursor.offset++;
-			if (stored)
-				{await publish({ sha256: stored.sha256, nodeId: node.id, materialId: item.id, kind });}
+			if (stored) {
+				await publish({ sha256: stored.sha256, nodeId: node.id, materialId: item.id, kind });
+			}
 		}
 		delete cursor.startedId;
 		cursor.offset = 0;
-		if (cursor.page < pageCount) {cursor.page++;}
-		else {
+		if (cursor.page < pageCount) {
+			cursor.page++;
+		} else {
 			cursor.node++;
 			cursor.page = 1;
 		}
@@ -202,7 +220,10 @@ async function scan(
 }
 
 export async function processCourse(env: Env, task: Task, lastAttempt: boolean) {
-	if (!task.session) {throw new SyncError("SESSION_INVALID");}
+	if (!task.session) {
+		throw new SyncError("SESSION_INVALID");
+	}
+	// oxlint-disable-next-line typescript/no-unsafe-assignment -- Resume the cursor persisted by this Worker.
 	const cursor: Cursor = task.cursor ? JSON.parse(task.cursor) : { node: 0, page: 1, offset: 0 };
 	const platform = new Platform(env, await unseal(env.SESSION_KEY, task.run_id, task.session));
 	const writes: Array<D1PreparedStatement> = [];

@@ -68,28 +68,39 @@ function simulation() {
 	};
 	const http = vi.fn<typeof fetch>(async (input, init) => {
 		const url = new URL(String(input));
-		if (url.host === "s3.taiskeji.com") {return school.download(url.pathname);}
+		if (url.host === "s3.taiskeji.com") {
+			return school.download(url.pathname);
+		}
 		if (url.pathname === "/service/code") {
 			return new Response("png", {
 				headers: { "Content-Type": "image/png", "Set-Cookie": "sid=mock-session; Path=/" },
 			});
 		}
 		const form = init?.body as FormData;
-		if (url.pathname === "/user/login.json") {return school.login();}
-		if (/^\/api\/(exam|work)[./]/.test(url.pathname)) {return school.detail(url);}
+		if (url.pathname === "/user/login.json") {
+			return school.login();
+		}
+		if (/^\/api\/(exam|work)[./]/.test(url.pathname)) {
+			return school.detail(url);
+		}
 		if (
 			new Headers(init?.headers).get("Cookie") !== "sid=mock-session" ||
 			form.get("token") !== "mock-token"
 		) {
 			throw new Error("lost test session");
 		}
-		if (url.pathname === "/api/course/list.json") {return school.courses();}
-		if (url.pathname === "/api/course/chapter.json")
-			{return school.chapters(Number(form.get("courseId")));}
-		if (url.pathname === "/api/node/material.json")
-			{return school.page(Number(form.get("nodeId")), Number(form.get("page")));}
-		if (/^\/api\/node\/(exam|work)\.json$/.test(url.pathname))
-			{return school.assessments(Number(form.get("nodeId")));}
+		if (url.pathname === "/api/course/list.json") {
+			return school.courses();
+		}
+		if (url.pathname === "/api/course/chapter.json") {
+			return school.chapters(Number(form.get("courseId")));
+		}
+		if (url.pathname === "/api/node/material.json") {
+			return school.page(Number(form.get("nodeId")), Number(form.get("page")));
+		}
+		if (/^\/api\/node\/(exam|work)\.json$/.test(url.pathname)) {
+			return school.assessments(Number(form.get("nodeId")));
+		}
 		throw new Error("unexpected request");
 	});
 	vi.stubGlobal("fetch", http);
@@ -115,7 +126,9 @@ function simulation() {
 		return retryMessages.map(({ msgId }) => ({ msgId, ...retry.mock.calls[0][0] }));
 	}
 	async function drain() {
-		for (let i = 0; pending.length && i < 60; i++) {expect(await deliver()).toEqual([]);}
+		for (let i = 0; pending.length && i < 60; i++) {
+			expect(await deliver()).toEqual([]);
+		}
 		expect(pending).toHaveLength(0);
 	}
 	const latest = async () => (await request("/sync/latest")).json();
@@ -222,12 +235,16 @@ describe("course sync worker", () => {
 		s.school.chapters = () => result([{ nodeList: [exam, work] }]);
 		let starts = 0;
 		s.school.detail = (url) => {
-			if (url.pathname === "/api/work.json") {return prompt();}
+			if (url.pathname === "/api/work.json") {
+				return prompt();
+			}
 			if (url.pathname === "/api/exam/start.json") {
 				starts++;
 				return Response.json({ status: true, result: { url: "/api/exam/index.json" } });
 			}
-			if (url.pathname === "/api/exam/index.json") {return Response.json({ msg: "登录已失效" });}
+			if (url.pathname === "/api/exam/index.json") {
+				return Response.json({ msg: "登录已失效" });
+			}
 			return landing();
 		};
 		const id = await s.start();
@@ -254,7 +271,9 @@ describe("course sync worker", () => {
 		s.school.chapters = () => result([{ nodeList: [exam] }]);
 		let starts = 0;
 		s.school.detail = (url) => {
-			if (url.pathname !== "/api/exam/start.json") {return landing();}
+			if (url.pathname !== "/api/exam/start.json") {
+				return landing();
+			}
 			starts++;
 			throw new Error("response lost");
 		};
@@ -309,9 +328,12 @@ describe("course sync worker", () => {
 				{ nodeList: links(25).map((node) => ({ ...node, tabFile: true })) },
 			]);
 		s.school.page = (node, page) => {
-			if (node === 1 && page === 1)
-				{return result([file(8, "pdf"), ...links(8).map(({ id }) => file(id))], 2);}
-			if (node === 1) {return result([file(9, "DOC")], 2);}
+			if (node === 1 && page === 1) {
+				return result([file(8, "pdf"), ...links(8).map(({ id }) => file(id))], 2);
+			}
+			if (node === 1) {
+				return result([file(9, "DOC")], 2);
+			}
 			return result(node === 25 ? [file(10)] : []);
 		};
 		const fetched: Array<string> = [];
@@ -394,12 +416,15 @@ describe("course sync worker", () => {
 	it("keeps downloaded originals and scans the next attachment after analysis publication retries run out", async () => {
 		const s = simulation();
 		s.school.page = () => result([file(5), file(6)]);
-		for (let i = 0; i < 4; i++) {s.sendAnalysis.mockRejectedValueOnce(new Error("sensitive"));}
+		for (let i = 0; i < 4; i++) {
+			s.sendAnalysis.mockRejectedValueOnce(new Error("sensitive"));
+		}
 		const id = await s.start();
 		await s.deliver();
 		const job = s.pending.shift()!;
-		for (let attempt = 1; attempt <= 3; attempt++)
-			{expect(await s.deliver(job, attempt)).toHaveLength(1);}
+		for (let attempt = 1; attempt <= 3; attempt++) {
+			expect(await s.deliver(job, attempt)).toHaveLength(1);
+		}
 		expect(await s.deliver(job, 4)).toEqual([]);
 		await s.drain();
 		expect(s.sendAnalysis).toHaveBeenCalledTimes(5);
@@ -556,8 +581,9 @@ describe("course sync worker", () => {
 		await s.start();
 		await s.deliver();
 		const job = s.pending.shift()!;
-		for (let attempt = 1; attempt <= 4; attempt++)
-			{expect(await s.deliver(job, attempt)).toHaveLength(1);}
+		for (let attempt = 1; attempt <= 4; attempt++) {
+			expect(await s.deliver(job, attempt)).toHaveLength(1);
+		}
 		await s.deliver(job, 1, true);
 		await s.deliver(job, 1, true);
 		expect(await s.latest()).toMatchObject({

@@ -7,7 +7,9 @@ const sessionSchema = z.object({ token: z.string().min(1), jar: z.string().min(1
 
 export function secretBytes(secret: string) {
 	const bytes = encoder.encode(secret);
-	if (bytes.length < 32) {throw new SyncError("SESSION_KEY_INVALID");}
+	if (bytes.length < 32) {
+		throw new SyncError("SESSION_KEY_INVALID");
+	}
 	return bytes;
 }
 
@@ -24,7 +26,9 @@ export async function seal(secret: string, runId: string, session: Session): Pro
 		encoder.encode(JSON.stringify(session)),
 	);
 	let binary = String.fromCharCode(...iv);
-	for (const byte of new Uint8Array(encrypted)) {binary += String.fromCharCode(byte);}
+	for (const byte of new Uint8Array(encrypted)) {
+		binary += String.fromCharCode(byte);
+	}
 	return btoa(binary);
 }
 

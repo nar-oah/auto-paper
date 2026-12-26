@@ -7,7 +7,12 @@ export default defineConfig({
 			config: true,
 			remoteBindings: false,
 			miniflare: {
-				bindings: { TEST_MIGRATIONS: await readD1Migrations("../../migrations") },
+				bindings: {
+					STUDENT_ID: "",
+					STUDENT_PASSWORD: "",
+					SESSION_KEY: "",
+					TEST_MIGRATIONS: await readD1Migrations("../../migrations"),
+				},
 			},
 		}),
 	],

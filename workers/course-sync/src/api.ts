@@ -22,7 +22,9 @@ function success(data: unknown, status = 200) {
 
 function failure(status: number, code: string, details: { id?: string } = {}, allow?: string) {
 	const headers = new Headers({ "Cache-Control": "no-store" });
-	if (allow) {headers.set("Allow", allow);}
+	if (allow) {
+		headers.set("Allow", allow);
+	}
 	return Response.json({ ok: false, error: { code, ...details } }, { status, headers });
 }
 
@@ -32,10 +34,16 @@ async function syncStatus(db: D1Database, id: string, errors: boolean) {
 		return latest ? success(latest) : failure(404, "RUN_NOT_FOUND");
 	}
 	const parsed = runId.safeParse(id);
-	if (!parsed.success) {return failure(400, "INVALID_RUN_ID");}
+	if (!parsed.success) {
+		return failure(400, "INVALID_RUN_ID");
+	}
 	const run = await db.prepare(`${runSummary} WHERE id = ?`).bind(parsed.data).first();
-	if (!run) {return failure(404, "RUN_NOT_FOUND");}
-	if (!errors) {return success(run);}
+	if (!run) {
+		return failure(404, "RUN_NOT_FOUND");
+	}
+	if (!errors) {
+		return success(run);
+	}
 
 	const rows = await db
 		.prepare(`SELECT task_id AS taskId, course_id AS courseId, node_id AS nodeId,
@@ -58,7 +66,9 @@ async function courses(db: D1Database) {
 
 async function materials(db: D1Database, id: string) {
 	const parsed = platformId.safeParse(id);
-	if (!parsed.success) {return failure(400, "INVALID_COURSE_ID");}
+	if (!parsed.success) {
+		return failure(400, "INVALID_COURSE_ID");
+	}
 	const [course, rows] = await db.batch([
 		db
 			.prepare(`SELECT id FROM courses WHERE id = ? AND last_run_id = ${currentCatalog}`)
@@ -74,23 +84,32 @@ async function materials(db: D1Database, id: string) {
 
 async function download(env: Env, ids: Array<string>) {
 	const parsed = fileIds.safeParse(ids);
-	if (!parsed.success) {return failure(400, "INVALID_FILE_ID");}
+	if (!parsed.success) {
+		return failure(400, "INVALID_FILE_ID");
+	}
 	const file = await env.DB.prepare(`SELECT m.file_name, m.extension, m.r2_key ${currentMaterials}
 		AND m.node_id = ? AND m.id = ? AND m.kind = 'material' AND m.status = 'downloaded'`)
 		.bind(...parsed.data)
 		.first<{ file_name: string; extension: "doc" | "docx"; r2_key: string }>();
-	if (!file?.r2_key) {return failure(404, "FILE_NOT_FOUND");}
+	if (!file?.r2_key) {
+		return failure(404, "FILE_NOT_FOUND");
+	}
 	const object = await env.FILES.get(file.r2_key);
-	if (!object) {return failure(404, "FILE_NOT_FOUND");}
+	if (!object) {
+		return failure(404, "FILE_NOT_FOUND");
+	}
 
 	const fallback = `material-${parsed.data[2]}.${file.extension}`;
 	let name =
 		file.file_name
 			.split(/[\\/]/)
 			.pop()
+			// oxlint-disable-next-line no-control-regex -- Strip control characters from download names.
 			?.replaceAll(/[\u0000-\u001f\u007f]/g, "")
 			.trim() || fallback;
-	if (!name.toLowerCase().endsWith(`.${file.extension}`)) {name += `.${file.extension}`;}
+	if (!name.toLowerCase().endsWith(`.${file.extension}`)) {
+		name += `.${file.extension}`;
+	}
 	const encoded = encodeURIComponent(name.toWellFormed()).replaceAll(
 		/['()*]/g,
 		(c) => "%" + c.charCodeAt(0).toString(16),
@@ -113,19 +132,31 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 	try {
 		const path = new URL(request.url).pathname;
 		if (path === "/sync") {
-			if (request.method !== "POST") {return failure(405, "METHOD_NOT_ALLOWED", {}, "POST");}
+			if (request.method !== "POST") {
+				return failure(405, "METHOD_NOT_ALLOWED", {}, "POST");
+			}
 			const { id, created } = await startSync(env);
 			return created ? success({ id }, 202) : failure(409, "SYNC_IN_PROGRESS", { id });
 		}
 
 		const sync = /^\/sync\/([^/]+)(\/errors)?$/.exec(path);
 		const course = /^\/courses\/([^/]+)\/materials(?:\/([^/]+)\/([^/]+)\/file)?$/.exec(path);
-		if (!sync && !course && path !== "/courses") {return failure(404, "NOT_FOUND");}
-		if (request.method !== "GET") {return failure(405, "METHOD_NOT_ALLOWED", {}, "GET");}
+		if (!sync && !course && path !== "/courses") {
+			return failure(404, "NOT_FOUND");
+		}
+		if (request.method !== "GET") {
+			return failure(405, "METHOD_NOT_ALLOWED", {}, "GET");
+		}
 
-		if (sync) {return await syncStatus(env.DB, sync[1], !!sync[2]);}
-		if (!course) {return await courses(env.DB);}
-		if (!course[2]) {return await materials(env.DB, course[1]);}
+		if (sync) {
+			return await syncStatus(env.DB, sync[1], !!sync[2]);
+		}
+		if (!course) {
+			return await courses(env.DB);
+		}
+		if (!course[2]) {
+			return await materials(env.DB, course[1]);
+		}
 		return await download(env, course.slice(1));
 	} catch {
 		return failure(500, "INTERNAL_ERROR");
