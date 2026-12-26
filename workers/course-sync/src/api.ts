@@ -1,10 +1,15 @@
-import { z } from 'zod';
-import { startSync } from './sync';
+import { z } from "zod";
+import { startSync } from "./sync";
 
 const runId = z.uuid().toLowerCase();
-const platformId = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.int().positive());
+const platformId = z
+	.string()
+	.regex(/^[1-9]\d*$/)
+	.transform(Number)
+	.pipe(z.int().positive());
 const fileIds = z.tuple([platformId, platformId, platformId]);
-const currentCatalog = '(SELECT id FROM sync_runs WHERE catalog_ready = 1 ORDER BY rowid DESC LIMIT 1)';
+const currentCatalog =
+	"(SELECT id FROM sync_runs WHERE catalog_ready = 1 ORDER BY rowid DESC LIMIT 1)";
 const runSummary = `SELECT id, status, total_courses AS totalCourses, processed_courses AS processedCourses,
 	succeeded_courses AS succeededCourses, failed_courses AS failedCourses, started_at AS startedAt,
 	finished_at AS finishedAt, error FROM sync_runs`;
@@ -12,74 +17,113 @@ const currentMaterials = `FROM materials m JOIN courses c ON c.id = m.course_id 
 	WHERE c.last_run_id = ${currentCatalog} AND c.id = ?`;
 
 function success(data: unknown, status = 200) {
-	return Response.json({ ok: true, data }, { status, headers: { 'Cache-Control': 'no-store' } });
+	return Response.json({ ok: true, data }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 function failure(status: number, code: string, details: { id?: string } = {}, allow?: string) {
-	const headers = new Headers({ 'Cache-Control': 'no-store' });
-	if (allow) headers.set('Allow', allow);
+	const headers = new Headers({ "Cache-Control": "no-store" });
+	if (allow) {
+		headers.set("Allow", allow);
+	}
 	return Response.json({ ok: false, error: { code, ...details } }, { status, headers });
 }
 
 async function syncStatus(db: D1Database, id: string, errors: boolean) {
-	if (id === 'latest' && !errors) {
+	if (id === "latest" && !errors) {
 		const latest = await db.prepare(`${runSummary} ORDER BY rowid DESC LIMIT 1`).first();
-		return latest ? success(latest) : failure(404, 'RUN_NOT_FOUND');
+		return latest ? success(latest) : failure(404, "RUN_NOT_FOUND");
 	}
 	const parsed = runId.safeParse(id);
-	if (!parsed.success) return failure(400, 'INVALID_RUN_ID');
+	if (!parsed.success) {
+		return failure(400, "INVALID_RUN_ID");
+	}
 	const run = await db.prepare(`${runSummary} WHERE id = ?`).bind(parsed.data).first();
-	if (!run) return failure(404, 'RUN_NOT_FOUND');
-	if (!errors) return success(run);
+	if (!run) {
+		return failure(404, "RUN_NOT_FOUND");
+	}
+	if (!errors) {
+		return success(run);
+	}
 
-	const rows = await db.prepare(`SELECT task_id AS taskId, course_id AS courseId, node_id AS nodeId,
+	const rows = await db
+		.prepare(`SELECT task_id AS taskId, course_id AS courseId, node_id AS nodeId,
 		material_id AS materialId, kind, code, created_at AS createdAt FROM sync_errors WHERE run_id = ? ORDER BY rowid`)
-		.bind(parsed.data).all();
+		.bind(parsed.data)
+		.all();
 	return success(rows.results);
 }
 
 async function courses(db: D1Database) {
-	const rows = await db.prepare(`SELECT c.id, c.name, c.last_run_id AS lastRunId, c.updated_at AS updatedAt,
+	const rows = await db
+		.prepare(`SELECT c.id, c.name, c.last_run_id AS lastRunId, c.updated_at AS updatedAt,
 		t.status AS syncStatus, (SELECT count(*) FROM materials m
 			WHERE m.course_id = c.id AND m.last_run_id = c.last_run_id) AS candidateCount
 		FROM courses c LEFT JOIN sync_tasks t ON t.course_id = c.id AND t.run_id = c.last_run_id AND t.type = 'course'
-		WHERE c.last_run_id = ${currentCatalog} ORDER BY c.id`).all();
+		WHERE c.last_run_id = ${currentCatalog} ORDER BY c.id`)
+		.all();
 	return success(rows.results);
 }
 
 async function materials(db: D1Database, id: string) {
 	const parsed = platformId.safeParse(id);
-	if (!parsed.success) return failure(400, 'INVALID_COURSE_ID');
+	if (!parsed.success) {
+		return failure(400, "INVALID_COURSE_ID");
+	}
 	const [course, rows] = await db.batch([
-		db.prepare(`SELECT id FROM courses WHERE id = ? AND last_run_id = ${currentCatalog}`).bind(parsed.data),
-		db.prepare(`SELECT m.id, m.course_id AS courseId, m.node_id AS nodeId, m.node_name AS nodeName,
+		db
+			.prepare(`SELECT id FROM courses WHERE id = ? AND last_run_id = ${currentCatalog}`)
+			.bind(parsed.data),
+		db
+			.prepare(`SELECT m.id, m.course_id AS courseId, m.node_id AS nodeId, m.node_name AS nodeName,
 			m.name, m.kind, m.file_name AS fileName, m.extension, m.content, m.sha256, m.size, m.status, m.synced_at AS syncedAt
-			${currentMaterials} ORDER BY m.node_id, m.id, m.kind`).bind(parsed.data),
+			${currentMaterials} ORDER BY m.node_id, m.id, m.kind`)
+			.bind(parsed.data),
 	]);
-	return course.results.length ? success(rows.results) : failure(404, 'COURSE_NOT_FOUND');
+	return course.results.length ? success(rows.results) : failure(404, "COURSE_NOT_FOUND");
 }
 
-async function download(env: Env, ids: string[]) {
+async function download(env: Env, ids: Array<string>) {
 	const parsed = fileIds.safeParse(ids);
-	if (!parsed.success) return failure(400, 'INVALID_FILE_ID');
+	if (!parsed.success) {
+		return failure(400, "INVALID_FILE_ID");
+	}
 	const file = await env.DB.prepare(`SELECT m.file_name, m.extension, m.r2_key ${currentMaterials}
 		AND m.node_id = ? AND m.id = ? AND m.kind = 'material' AND m.status = 'downloaded'`)
-		.bind(...parsed.data).first<{ file_name: string; extension: 'doc' | 'docx'; r2_key: string }>();
-	if (!file?.r2_key) return failure(404, 'FILE_NOT_FOUND');
+		.bind(...parsed.data)
+		.first<{ file_name: string; extension: "doc" | "docx"; r2_key: string }>();
+	if (!file?.r2_key) {
+		return failure(404, "FILE_NOT_FOUND");
+	}
 	const object = await env.FILES.get(file.r2_key);
-	if (!object) return failure(404, 'FILE_NOT_FOUND');
+	if (!object) {
+		return failure(404, "FILE_NOT_FOUND");
+	}
 
 	const fallback = `material-${parsed.data[2]}.${file.extension}`;
-	let name = file.file_name.split(/[\\/]/).pop()?.replace(/[\u0000-\u001f\u007f]/g, '').trim() || fallback;
-	if (!name.toLowerCase().endsWith(`.${file.extension}`)) name += `.${file.extension}`;
-	const encoded = encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16));
+	let name =
+		file.file_name
+			.split(/[\\/]/)
+			.pop()
+			// oxlint-disable-next-line no-control-regex -- Strip control characters from download names.
+			?.replaceAll(/[\u0000-\u001f\u007f]/g, "")
+			.trim() || fallback;
+	if (!name.toLowerCase().endsWith(`.${file.extension}`)) {
+		name += `.${file.extension}`;
+	}
+	const encoded = encodeURIComponent(name.toWellFormed()).replaceAll(
+		/['()*]/g,
+		(c) => "%" + c.charCodeAt(0).toString(16),
+	);
 	return new Response(object.body, {
 		headers: {
-			'Content-Type': file.extension === 'doc' ? 'application/msword' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-			'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
-			'Content-Length': String(object.size),
-			'Cache-Control': 'private, no-store',
-			'X-Content-Type-Options': 'nosniff',
+			"Content-Type":
+				file.extension === "doc"
+					? "application/msword"
+					: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+			"Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
+			"Content-Length": String(object.size),
+			"Cache-Control": "private, no-store",
+			"X-Content-Type-Options": "nosniff",
 		},
 	});
 }
@@ -87,22 +131,34 @@ async function download(env: Env, ids: string[]) {
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
 	try {
 		const path = new URL(request.url).pathname;
-		if (path === '/sync') {
-			if (request.method !== 'POST') return failure(405, 'METHOD_NOT_ALLOWED', {}, 'POST');
+		if (path === "/sync") {
+			if (request.method !== "POST") {
+				return failure(405, "METHOD_NOT_ALLOWED", {}, "POST");
+			}
 			const { id, created } = await startSync(env);
-			return created ? success({ id }, 202) : failure(409, 'SYNC_IN_PROGRESS', { id });
+			return created ? success({ id }, 202) : failure(409, "SYNC_IN_PROGRESS", { id });
 		}
 
 		const sync = /^\/sync\/([^/]+)(\/errors)?$/.exec(path);
 		const course = /^\/courses\/([^/]+)\/materials(?:\/([^/]+)\/([^/]+)\/file)?$/.exec(path);
-		if (!sync && !course && path !== '/courses') return failure(404, 'NOT_FOUND');
-		if (request.method !== 'GET') return failure(405, 'METHOD_NOT_ALLOWED', {}, 'GET');
+		if (!sync && !course && path !== "/courses") {
+			return failure(404, "NOT_FOUND");
+		}
+		if (request.method !== "GET") {
+			return failure(405, "METHOD_NOT_ALLOWED", {}, "GET");
+		}
 
-		if (sync) return await syncStatus(env.DB, sync[1], !!sync[2]);
-		if (!course) return await courses(env.DB);
-		if (!course[2]) return await materials(env.DB, course[1]);
+		if (sync) {
+			return await syncStatus(env.DB, sync[1], !!sync[2]);
+		}
+		if (!course) {
+			return await courses(env.DB);
+		}
+		if (!course[2]) {
+			return await materials(env.DB, course[1]);
+		}
 		return await download(env, course.slice(1));
 	} catch {
-		return failure(500, 'INTERNAL_ERROR');
+		return failure(500, "INTERNAL_ERROR");
 	}
 }

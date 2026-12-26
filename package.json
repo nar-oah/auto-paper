@@ -5,15 +5,21 @@
   "main": "index.js",
   "private": true,
   "scripts": {
-    "dev:web": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.wrangler/registry}\" pnpm --filter ./apps/web dev",
-    "dev:sync": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.wrangler/registry}\" pnpm --filter ./workers/course-sync dev",
-    "dev:analysis": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.wrangler/registry}\" pnpm --filter ./workers/requirement-analysis dev",
+    "dev:web": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.cloudflare/registry}\" pnpm --dir apps/web run dev",
+    "dev:sync": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.cloudflare/registry}\" pnpm --dir workers/course-sync run dev --",
+    "dev:analysis": "CLOUDFLARE_DEV_REGISTRY_PATH=\"${CLOUDFLARE_DEV_REGISTRY_PATH:-$PWD/.cloudflare/registry}\" pnpm --dir workers/requirement-analysis run dev --",
+    "db:list:local": "pnpm exec cf d1 migrations list 1b2c7d6f-3a1a-4f54-9d4e-d9de429315d2 --local --persist-to .cloudflare/state",
+    "db:migrate:local": "pnpm exec cf d1 migrations apply 1b2c7d6f-3a1a-4f54-9d4e-d9de429315d2 --local --persist-to .cloudflare/state",
+    "db:list:remote": "pnpm exec cf d1 migrations list 1b2c7d6f-3a1a-4f54-9d4e-d9de429315d2",
+    "db:migrate:remote": "pnpm exec cf d1 migrations apply 1b2c7d6f-3a1a-4f54-9d4e-d9de429315d2",
+    "verify:sync": "pnpm --dir workers/course-sync run verify:sync",
     "check": "pnpm -r run check && pnpm --dir apps/web run lint",
-    "test": "pnpm --dir apps/web run test && pnpm --dir workers/course-sync exec vitest run && pnpm run test:analysis",
+    "test": "pnpm --dir apps/web run test && pnpm run test:sync && pnpm run test:analysis",
+    "test:sync": "pnpm --dir workers/course-sync run test --run",
     "test:analysis": "pnpm --dir workers/requirement-analysis run test --run",
     "build": "pnpm run build:web && pnpm run build:sync && pnpm run build:analysis",
     "build:web": "pnpm --filter ./apps/web build",
-    "build:sync": "pnpm --dir workers/course-sync exec wrangler deploy --dry-run",
+    "build:sync": "pnpm --filter ./workers/course-sync build",
     "build:analysis": "pnpm --filter ./workers/requirement-analysis build",
     "deploy:web": "pnpm --filter ./apps/web deploy",
     "deploy:sync": "pnpm --filter ./workers/course-sync deploy",
@@ -30,5 +36,8 @@
     }
   },
   "packageManager": "pnpm@12.30.1",
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "cf": "^1.4.0"
+  }
 }

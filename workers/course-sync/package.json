@@ -1,25 +1,34 @@
 {
 	"name": "course-sync",
-	"version": "0.0.0",
 	"private": true,
+	"type": "module",
 	"scripts": {
-		"deploy": "wrangler deploy",
-		"dev": "wrangler dev",
-		"start": "wrangler dev",
-		"test": "vitest",
-		"verify:sync": "node scripts/verify-sync.mjs",
-		"check": "tsc --noEmit && tsc --noEmit -p test/tsconfig.json",
-		"cf-typegen": "wrangler types"
-	},
-	"devDependencies": {
-		"@cloudflare/vitest-plugin": "^1.4.3",
-		"@types/node": "^26.6.12",
-		"typescript": "^5.5.2",
-		"vitest": "~5.0.3",
-		"wrangler": "^4.176.1"
+		"dev": "pnpm exec cf dev",
+		"build": "pnpm exec cf build",
+		"deploy": "pnpm exec cf deploy",
+		"check": "pnpm run typecheck && vp check",
+		"format": "vp fmt",
+		"test": "vp test",
+		"typecheck": "pnpm exec cf workers types && tsc --noEmit",
+		"verify:sync": "node scripts/verify-sync.mjs"
 	},
 	"dependencies": {
+		"@auto-paper/analysis-schedule": "workspace:*",
 		"tough-cookie": "^6.1.1",
 		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@cloudflare/oxlint-config": "0.3.0",
+		"@cloudflare/vite-plugin": "^2.0.0",
+		"@cloudflare/vitest-plugin": "^1.8.3",
+		"@types/node": "^26.6.12",
+		"cf": "^1.4.0",
+		"typescript": "^7.0.2",
+		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
+		"vite-plus": "1.10.0",
+		"vitest": "5.1.2"
+	},
+	"engines": {
+		"node": "^22.19.0 || ^24.11.0 || >=26.0.0"
 	}
 }

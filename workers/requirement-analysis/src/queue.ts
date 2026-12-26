@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { z } from "zod";
 import { analyze, AnalysisError } from "./analysis";
 import { extractText } from "./extract";
-import { ANALYSIS_VERSION, downloaded } from "./schedule";
+import { ANALYSIS_VERSION, downloaded } from "@auto-paper/analysis-schedule";
 
 const messageSchema = z.strictObject({ taskId: z.uuid() });
 const deadLetterQueue = "auto-paper-requirement-analysis-dlq";

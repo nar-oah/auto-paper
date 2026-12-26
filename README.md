@@ -1,0 +1,50 @@
+# Auto Paper
+
+[课程同步](workers/course-sync/README.md)将课程和资料保存到 D1 和私有 R2，通过队列通知[论文要求分析](workers/requirement-analysis/README.md)。[课程页](apps/web/README.md)通过两个 Service Binding 读取结果和下载原件。两个 Worker 共用[分析任务调度模块](packages/analysis-schedule/schedule.ts)和[数据库迁移](migrations/)。
+
+## 安装与检查
+
+在仓库根目录使用 Node.js 24.22.3 和 pnpm 12.30.1。Cloudflare CLI 由工作区依赖提供，脚本通过 `pnpm exec cf` 调用。以下命令无需 Cloudflare 账户或学校凭据。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+pnpm test
+pnpm build
+```
+
+`check` 从各自的 `cloudflare.config.ts` 生成 Worker 类型，检查 TypeScript、格式和 lint。两个 Worker 使用 Vite Plus 和 Cloudflare Vitest 插件在隔离的 workerd 存储中运行测试。构建只生成本地产物，CI 另在本地验证 D1 迁移。
+
+## D1 与本地存储
+
+两个 Worker 在仓库根目录的 `.cloudflare/state/` 共用 D1 和 R2。**升级旧工作树时，先停止本地服务并备份状态。** 若要沿用旧数据，在首次运行迁移或启动服务前，将旧的 `workers/course-sync/.wrangler/state/` 整个目录复制为根目录的 `.cloudflare/state/`，保留其下的 `v3/` 层级。若新目录已存在，先核对两边的数据，不要覆盖、合并数据库文件或删除旧目录。原有 `.dev.vars` 留在各自 Worker 目录。
+
+```sh
+pnpm db:list:local
+pnpm db:migrate:local
+```
+
+本地命令使用现有数据库 ID 和 `--local --persist-to .cloudflare/state`。cf 在根目录读取 `migrations/*.sql`，按原文件名对照 `d1_migrations`，只应用待执行的文件。新迁移接续编号，已应用的文件保持原名和内容。
+
+`pnpm db:list:remote` 和 `pnpm db:migrate:remote` 分别查询和修改云端的 `auto-paper-db`，仅在准备发布并确认目标账户后手动运行。无需重新创建数据库、存储桶、队列或 Secrets。
+
+## 本地联调
+
+完成本地迁移后，在三个终端按以下顺序启动，等前一个服务打印本地地址后再启动下一个。两个 Worker 同时初始化共享存储时可能遇到 `SQLITE_BUSY_RECOVERY`。若遇到这种情况，等先启动的服务就绪后重试失败的命令即可，无需删除状态文件。
+
+根脚本统一使用项目级 `.cloudflare/registry/` 发现本地队列消费者和 Service Binding。
+
+```sh
+pnpm dev:analysis
+pnpm dev:sync
+pnpm dev:web --host 127.0.0.1
+```
+
+在另一个终端检查两个 API，空库应返回 `{"ok":true,"data":[]}`。用浏览器打开 Web 开发服务打印的地址即可查看课程页。
+
+```sh
+curl -fsS http://127.0.0.1:8787/courses
+curl -fsS http://127.0.0.1:8791/analyses
+```
+
+远程 AI 默认关闭。**真实同步可能启动学校的考试或作业计时。** 仅在确认允许后，按照[真实联调说明](workers/course-sync/README.md#配置与真实联调)准备 Secrets、启用所需的 AI 绑定并运行 `pnpm verify:sync`。日常验证使用 `pnpm test`。

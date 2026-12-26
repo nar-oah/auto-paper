@@ -18,8 +18,8 @@
 		"format": "prettier --write .",
 		"test:unit": "vitest",
 		"test": "pnpm run test:unit --run",
-		"deploy": "cf deploy",
-		"cf-typegen": "cf workers types"
+		"deploy": "pnpm exec cf deploy",
+		"cf-typegen": "pnpm exec cf workers types"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
@@ -28,7 +28,7 @@
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@types/node": "^24",
 		"@unocss/extractor-svelte": "^66.14.0",
-		"cf": "^1.2.0",
+		"cf": "^1.4.0",
 		"eslint": "^10.15.0",
 		"eslint-config-prettier": "^10.1.8",
 		"eslint-plugin-svelte": "^3.24.1",

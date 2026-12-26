@@ -6,7 +6,7 @@
 
 ## 本地验证
 
-使用仓库指定的 Node.js 和 pnpm 版本，在仓库根目录执行以下命令。构建脚本只生成产物，课程同步使用 Wrangler dry-run。
+使用仓库指定的 Node.js 和 pnpm 版本，在仓库根目录执行以下命令。构建脚本只生成本地产物。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -15,32 +15,32 @@ pnpm test
 pnpm build
 ```
 
-单独检查分析 Worker 可运行 `pnpm --dir workers/requirement-analysis run check`、`pnpm test:analysis`、`pnpm build:analysis`。保留了 `cloudflare.config.ts`、Vite Plus 和 `nodejs_compat`，类型由 `cf workers types` 生成。CI 对三个项目分别执行检查、测试及构建，无需部署凭据。
+单独检查分析 Worker 可运行 `pnpm --dir workers/requirement-analysis run check`、`pnpm test:analysis`、`pnpm build:analysis`。类型由 `pnpm exec cf workers types` 从 `cloudflare.config.ts` 生成。CI 使用根脚本执行检查、测试及构建，无需部署凭据。
 
-- 测试通过 Cloudflare Vitest 插件在 workerd 中运行。每个用例使用重置后的本地存储，加载同步 Worker 的同一套 D1 迁移。测试替换 AI 和队列生产者，用消息批次驱动消费与死信，无需登录或上传文档。
+- 测试通过 Cloudflare Vitest 插件在 workerd 中运行。每个用例使用重置后的本地存储，加载根目录的 D1 迁移。测试替换 AI 和队列生产者，用消息批次驱动消费与死信，无需登录或上传文档。
 - `test/fixtures` 包含原创的中文二进制 DOC 和 DOCX。测试逐字比较题目、破折号、引号、数字、表格、脚注和提交信息。DOCX 特意把一个汉字放在 4 KiB 读取边界。原版 `word-extractor@1.0.4` 会把它解成替代字符，仓库的 [pnpm 补丁](../../patches/word-extractor@1.0.4.patch)在流上连续解码 UTF-8，并限制异常 ZIP 和 OLE 扇区链。升级依赖时需重跑这些测试。
-- 本地工作树的 D1、R2 使用 `workers/course-sync/.wrangler/state`。以下命令只迁移本地数据库并在回环地址启动分析服务。启动后可在另一个终端访问 `GET /analyses`。
+- 两个 Worker 在项目根目录的 `.cloudflare/state/` 共用 D1 和 R2。已有本地数据时，先查看[存储迁移说明](../../README.md#d1-与本地存储)。以下命令只迁移本地数据库并启动分析服务。启动后可访问 `http://127.0.0.1:8791/analyses`。
 
 ```sh
-pnpm --dir workers/course-sync exec wrangler d1 migrations apply auto-paper-db --local
-pnpm --dir workers/requirement-analysis run dev -- --host 127.0.0.1 --port 8791
+pnpm db:migrate:local
+pnpm dev:analysis
 ```
 
 本地开发默认关闭远程绑定。需要真实推理时，先确认有权把文档文字交给 Workers AI 处理，并完成 Cloudflare CLI 登录。将上面的启动命令加上前缀 `ANALYSIS_REMOTE_AI=1`，只有 AI 使用远程绑定。推理消耗账户额度。没有真实 AI 时，可用上述自动化测试验证正负结果和错误处理。
 
-独立启动的两个本地开发进程不共享内存队列。若先在本地同步过课程，停止同步服务后再启动分析服务，使用补充分析或单份重分析触发本地队列。同步进程已发布但未被本地消费的任务可直接用单份重分析替换。不要用公网隧道暴露管理接口。
+联调时先启动分析消费者，再在另一终端运行 `pnpm dev:sync`。根脚本共用 `.cloudflare/registry/`，同步进程可以直接向分析进程投递消息。本地队列不提供持久化保证，若消费者启动前已经发布过任务，可用单份重分析重新投递。不要用公网隧道暴露管理接口。
 
 ## 绑定与发布顺序
 
 | 绑定                   | 资源或配置                                                                                                                                                                                                                                                                                                         |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DB`                   | 现有 D1 `auto-paper-db`，沿用 [同步迁移目录](../course-sync/migrations/) 和原数据库 ID                                                                                                                                                                                                                             |
+| `DB`                   | 现有 D1 `auto-paper-db`，沿用 [根目录迁移](../../migrations/) 和原数据库 ID                                                                                                                                                                                                                                        |
 | `FILES`                | 现有私有 R2 `auto-paper-files`，只读原件                                                                                                                                                                                                                                                                           |
 | `AI`、`ANALYSIS_MODEL` | [Workers AI](https://developers.cloudflare.com/workers-ai/configuration/bindings/) 及模型 ID，默认 [`@cf/google/gemma-4-26b-a4b-it`](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)。在 `cloudflare.config.ts` 的文本绑定中更改模型，需要兼容所用的 Chat Completions 和 JSON Schema 参数 |
 | `ANALYSIS_QUEUE`       | `auto-paper-requirement-analysis`，同步与分析 Worker 均可生产消息                                                                                                                                                                                                                                                  |
 | 死信消费者             | `auto-paper-requirement-analysis-dlq`，由分析 Worker 消费。两个消费者均为单条、并发 1、最多重试 3 次                                                                                                                                                                                                               |
 
-发布前确认两个队列已创建且没有冲突的消费者。先通过课程同步项目按顺序应用迁移至 [0003_assessment_content.sql](../course-sync/migrations/0003_assessment_content.sql)，再依次发布分析 Worker、同步 Worker、Web。根脚本分别为 `deploy:analysis`、`deploy:sync`、`deploy:web`。保持 `workersDev: false`、`previewUrls: false`，无需公网路由。上线后通过可信的内部调用方执行一次补充分析。
+发布前确认两个队列已创建且没有冲突的消费者。先从根目录运行 `pnpm db:migrate:remote`，按顺序应用迁移至 [0003_assessment_content.sql](../../migrations/0003_assessment_content.sql)，再依次发布分析 Worker、同步 Worker、Web。根脚本分别为 `deploy:analysis`、`deploy:sync`、`deploy:web`。保持 `workersDev: false`、`previewUrls: false`，无需公网路由。上线后通过可信的内部调用方执行一次补充分析。
 
 ## 内部接口
 
@@ -68,7 +68,7 @@ POST 无需请求体。批量接口每页最多投递 100 个不同的哈希。2
 
 ## 数据与幂等性
 
-[分析表](../course-sync/migrations/0002_requirement_analysis.sql)以 `(sha256, version)` 为主键。每次同步在附件或任务正文写入后尝试创建分析任务。相同版本和内容只保留一份分析，文件名相同但内容变化时，新哈希不会命中旧结果。模型、提示词或提取规则改变且需要全量重算时，递增 [ANALYSIS_VERSION](src/schedule.ts)，先更新消费者，再更新生产者，最后补齐新版本。仅更换模型绑定不会自动清除缓存。
+[分析表](../../migrations/0002_requirement_analysis.sql)以 `(sha256, version)` 为主键。每次同步在附件或任务正文写入后尝试创建分析任务。相同版本和内容只保留一份分析，文件名相同但内容变化时，新哈希不会命中旧结果。模型、提示词或提取规则改变且需要全量重算时，递增 [ANALYSIS_VERSION](../../packages/analysis-schedule/schedule.ts)，先更新消费者，再更新生产者，最后补齐新版本。仅更换模型绑定不会自动清除缓存。
 
 队列正文只有 `{ "taskId": "<UUID>" }`。批量接口按不同的 SHA-256 分页。D1 在一次条件写入内复核当前目录、课程范围、任务 ID 和可重试状态，只发送写入返回的任务。即使其他实例先完成一次重试，旧页面也不能再次替换新任务。同步和补充分析可立即重试明确投递失败的任务，对尚未确认发布的任务则先等待 1 分钟，避免覆盖其他生产者刚登记的任务。已排队或执行中超过 24 小时无进展的任务可通过补充分析或后续同步恢复。消费者检查目录、哈希、版本与尝试次数，重新计算 R2 原件或 UTF-8 正文的 SHA-256。重分析会更换 UUID，旧消息、旧死信和迟到的推理结果无法修改新任务。D1 保存考试和作业正文，不存 Word 提取文本或模型原始响应，错误只对外提供本地错误码。
 
