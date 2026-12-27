@@ -161,7 +161,8 @@
 		{target
 			? '请选择这门课程的单份论文。'
 			: '保留 manifest.json 或按课程名为 Markdown 文件命名。已有论文或已提交的课程会跳过。'}
-		请按需求包内的 AGENTS.md 编写论文。PNG、JPEG 图片放在与 Markdown 同名的目录中，含图时请选择文件夹或 ZIP。
+		请按需求包内的 AGENTS.md 编写论文。PNG、JPEG 图片放在与 Markdown 同名的目录中，含图时请选择文件夹或
+		ZIP。
 	</p>
 	<input
 		hidden

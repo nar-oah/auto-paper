@@ -3,7 +3,14 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import type { PageServerLoadEvent } from './$types';
 import { load } from './+page.server';
 import Page from './+page.svelte';
-import { deletePaper, download, downloadPdf, generatePdf, toggleSubmission, uploadPapers } from './paper';
+import {
+	deletePaper,
+	download,
+	downloadPdf,
+	generatePdf,
+	toggleSubmission,
+	uploadPapers
+} from './paper';
 import { paperRequest } from './paper.server';
 
 const { sync, analysis, papers, generation } = vi.hoisted(() => {
@@ -24,7 +31,13 @@ const { sync, analysis, papers, generation } = vi.hoisted(() => {
 const browser = vi.fn<typeof fetch>();
 const confirm = vi.fn<(message: string) => boolean>();
 const time = '2026-10-25 00:00:00';
-const paper = { version: 'old', title: '管理研究', fileName: '管理学.md', uploadedAt: time, pdfReady: false };
+const paper = {
+	version: 'old',
+	title: '管理研究',
+	fileName: '管理学.md',
+	uploadedAt: time,
+	pdfReady: false
+};
 
 function ok(data: unknown) {
 	return Response.json({ ok: true, data });
@@ -91,7 +104,9 @@ it('groups by submission first, with independent paper controls and server-side 
 });
 
 it('shows regeneration and download only for the version with a PDF, without starting a browser on load', async () => {
-	papers.mockResolvedValueOnce(ok([{ courseId: 2, submitted: true, paper: { ...paper, pdfReady: true } }]));
+	papers.mockResolvedValueOnce(
+		ok([{ courseId: 2, submitted: true, paper: { ...paper, pdfReady: true } }])
+	);
 	const { body } = await page();
 	expect(body).toContain('重新生成 PDF');
 	expect(body).toContain('下载 PDF');
@@ -100,9 +115,14 @@ it('shows regeneration and download only for the version with a PDF, without sta
 
 it('pins generation and download to the displayed version and reports errors without retrying', async () => {
 	const { courses } = await page();
-	browser.mockResolvedValueOnce(ok({ courseId: 2, version: 'old' }))
-		.mockResolvedValueOnce(Response.json({ ok: false, error: { message: '标题超过两行。' } }, { status: 422 }))
-		.mockResolvedValueOnce(Response.json({ ok: false, error: { message: '论文版本已变化。' } }, { status: 409 }))
+	browser
+		.mockResolvedValueOnce(ok({ courseId: 2, version: 'old' }))
+		.mockResolvedValueOnce(
+			Response.json({ ok: false, error: { message: '标题超过两行。' } }, { status: 422 })
+		)
+		.mockResolvedValueOnce(
+			Response.json({ ok: false, error: { message: '论文版本已变化。' } }, { status: 409 })
+		)
 		.mockResolvedValueOnce(new Response('private', { headers: { 'Content-Type': 'text/html' } }));
 	await generatePdf(courses[1]);
 	await expect(generatePdf(courses[1])).rejects.toThrow('标题超过两行。');
@@ -124,7 +144,9 @@ it('downloads the generated document with a PDF filename and releases the URL', 
 	vi.stubGlobal('document', { createElement: () => link });
 	vi.useFakeTimers();
 	try {
-		browser.mockResolvedValueOnce(new Response('%PDF-test', { headers: { 'Content-Type': 'application/pdf' } }));
+		browser.mockResolvedValueOnce(
+			new Response('%PDF-test', { headers: { 'Content-Type': 'application/pdf' } })
+		);
 		await downloadPdf(courses[1]);
 		expect(link.click).toHaveBeenCalledOnce();
 		expect(link.download).toBe('paper-2.pdf');
@@ -145,15 +167,22 @@ it('isolates PDF requests on the generation binding and forwards only the confir
 		headers: { Origin: 'https://web', Cookie: 'secret', 'X-Confirm-Paper': 'old' },
 		body: 'ignore'
 	});
-	expect((await paperRequest(new Request('https://web', { method: 'POST' }), 'generate', '2')).status).toBe(403);
+	expect(
+		(await paperRequest(new Request('https://web', { method: 'POST' }), 'generate', '2')).status
+	).toBe(403);
 	expect((await paperRequest(request, 'generate', '1/../2')).status).toBe(400);
 	expect(generation).not.toHaveBeenCalled();
-	generation.mockResolvedValueOnce(ok({ courseId: 2, version: 'old' }))
-		.mockResolvedValueOnce(new Response('%PDF-test', { headers: {
-			'Content-Type': 'application/pdf',
-			'Content-Disposition': 'attachment; filename="paper-2.pdf"',
-			'Set-Cookie': 'secret'
-		} }))
+	generation
+		.mockResolvedValueOnce(ok({ courseId: 2, version: 'old' }))
+		.mockResolvedValueOnce(
+			new Response('%PDF-test', {
+				headers: {
+					'Content-Type': 'application/pdf',
+					'Content-Disposition': 'attachment; filename="paper-2.pdf"',
+					'Set-Cookie': 'secret'
+				}
+			})
+		)
 		.mockRejectedValueOnce(new Error('private'));
 	expect((await paperRequest(request, 'generate', '2')).ok).toBe(true);
 	const get = new Request('https://web/courses/2/pdf', { headers: { 'X-Confirm-Paper': 'old' } });

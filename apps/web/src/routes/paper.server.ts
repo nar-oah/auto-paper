@@ -71,8 +71,11 @@ export async function paperRequest(
 		}
 		return new Response(response.body, { status: response.status, headers: resultHeaders });
 	} catch {
-		return failure(502, generation
-			? '无法连接论文生成服务，请刷新核对状态后重试。'
-			: '无法连接论文管理服务，请刷新核对状态后重试。');
+		return failure(
+			502,
+			generation
+				? '无法连接论文生成服务，请刷新核对状态后重试。'
+				: '无法连接论文管理服务，请刷新核对状态后重试。'
+		);
 	}
 }
