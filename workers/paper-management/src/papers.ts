@@ -1,4 +1,5 @@
 import { currentCatalog } from "@auto-paper/analysis-schedule/current";
+import { pdfKey } from "@auto-paper/paper-source";
 import { z } from "zod";
 import { archive } from "./archive";
 import { failure, success } from "./http";
@@ -30,6 +31,10 @@ function files(paper: Paper) {
 		[paper.fileName, paper.markdownKey],
 		...Object.entries(images).map(([path, { key }]) => [path, key]),
 	];
+}
+
+function retiredKeys(courseId: number, paper: Paper) {
+	return [...files(paper).map(([, key]) => key), pdfKey(courseId, paper.version)];
 }
 
 async function remove(bucket: R2Bucket, keys: Array<string>) {
@@ -143,10 +148,10 @@ export async function uploadPaper(request: Request, env: Env, courseId: number) 
 	if (course.version !== null) {
 		await remove(
 			env.FILES,
-			files(course).map(([, key]) => key),
+			retiredKeys(courseId, course),
 		);
 	}
-	return success({ courseId, title, fileName, version, uploadedAt: saved.uploadedAt });
+	return success({ courseId, title, fileName, version, uploadedAt: saved.uploadedAt, pdfReady: false });
 }
 
 export async function deletePaper(request: Request, env: Env, courseId: number) {
@@ -166,7 +171,7 @@ export async function deletePaper(request: Request, env: Env, courseId: number) 
 	}
 	await remove(
 		env.FILES,
-		files(course).map(([, key]) => key),
+		retiredKeys(courseId, course),
 	);
 	return success({ courseId });
 }

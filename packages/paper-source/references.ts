@@ -18,7 +18,7 @@ export function checkCitations(body: Array<string>, entries: number) {
 	}
 	const cited = new Set<number>();
 	for (const text of body) {
-		for (const [citation] of text.matchAll(/[[［]\s*\d[\d,，、\s\-–]+[\]］]|[[［]\d[\]］]/gu)) {
+		for (const [citation] of text.matchAll(/[[［]\s*\d[\d,，、\s\-–]*[\]］]/gu)) {
 			if (!/^\[[1-9]\d*\]$/u.test(citation)) {
 				throw new UploadError("INVALID_CITATION", "请用 [1] 或 [1][2] 标注正文引用：" + citation);
 			}

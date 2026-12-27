@@ -10,7 +10,7 @@ async function handleRequest(request: Request, env: Env) {
 		if (method !== "GET") {
 			return methodNotAllowed("GET");
 		}
-		return pathname === "/papers" ? listPapers(env.DB) : downloadRequirements(env.DB);
+		return pathname === "/papers" ? listPapers(env.DB, env.FILES) : downloadRequirements(env.DB);
 	}
 	const match = /^\/courses\/([^/]+)\/(submission|paper)$/.exec(pathname);
 	if (!match) {

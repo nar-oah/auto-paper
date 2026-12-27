@@ -1,6 +1,6 @@
 import { decodeHTMLStrict } from "entities";
 import { marked } from "marked";
-import type { Token, Tokens } from "marked";
+import type { MarkedToken, Token, Tokens } from "marked";
 import { imagePath, UploadError } from "./files";
 import { chapterNumbers } from "./numbering";
 import { checkCitations, checkReference } from "./references";
@@ -39,7 +39,7 @@ function plain(tokens: Token[]) {
 	if (/!\[[^\]\n]*\][([]/u.test(value)) {
 		throw new UploadError("INVALID_IMAGE_PATH", "请检查图片的引用语法和路径。");
 	}
-	if (/[^\S\n ]|\*\*|<\/?[a-z][^>]*>/iu.test(value)) {
+	if (/[\t\r\u3000]|\*\*/u.test(value)) {
 		throw new UploadError("UNSUPPORTED_MARKDOWN", "请去掉手动排版、加粗标记或 HTML 标签。");
 	}
 	return value;
@@ -55,22 +55,23 @@ function read(bytes: ArrayBuffer) {
 	if (!/^[\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]+$/u.test(text) || /^ +\S/mu.test(text)) {
 		throw new UploadError("INVALID_MARKDOWN", "Markdown 为空、含非法字符或手动缩进。");
 	}
-	return marked.lexer(text).filter((token) => token.type !== "space");
+	// With no extensions enabled the lexer only emits built-in block tokens.
+	return marked.lexer(text).filter((token) => token.type !== "space") as MarkedToken[];
 }
 
-function introduction(tokens: Token[], blocks: PaperBlock[]) {
+function introduction(tokens: MarkedToken[], blocks: PaperBlock[]) {
 	const first = tokens[0];
 	if (first?.type !== "paragraph") {
 		throw new UploadError("INVALID_ABSTRACT", "请在标题后填写“摘要：内容”。");
 	}
-	const [abstract, adjacent] = plain(first.tokens).split(/\n(?=关键词：)/u);
+	const [abstract, adjacent, duplicate] = plain(first.tokens).split(/\n(?=关键词：)/u);
 	if (!abstract.startsWith("摘要：") || !visible.test(abstract.slice(3)) || badLabel.test(abstract.slice(3))) {
 		throw new UploadError("INVALID_ABSTRACT", "请在标题后填写“摘要：内容”。");
 	}
 	const second = tokens[1];
 	const keywords = adjacent ?? (second?.type === "paragraph" ? plain(second.tokens) : "");
 	if (
-		!keywords.startsWith("关键词：") ||
+		duplicate !== undefined || !keywords.startsWith("关键词：") ||
 		/[、，,;\n]/u.test(keywords) ||
 		keywords.slice(4).split("；").some((word) => !visible.test(word))
 	) {
@@ -164,10 +165,10 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		if (token.type !== "paragraph") {
 			unsupported(token);
 		}
-		const [image, ...rest] = token.tokens as Token[];
+		const [image, ...rest] = token.tokens;
 		if (image?.type === "image") {
 			const path = imagePath(image.href, directory);
-			const name = plain(image.tokens).trim();
+			const name = plain(image.tokens ?? []).trim();
 			if (!visible.test(name) || captionPrefix.test(name) || image.title || name.includes("\n")) {
 				throw new UploadError("INVALID_FIGURE", "图片描述仅填写图名，请勿添加图号、前缀或额外标题。");
 			}

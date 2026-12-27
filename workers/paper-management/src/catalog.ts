@@ -1,4 +1,5 @@
 import { currentCatalog } from "@auto-paper/analysis-schedule/current";
+import { pdfKey } from "@auto-paper/paper-source";
 import { z } from "zod";
 import { failure, success } from "./http";
 
@@ -14,7 +15,7 @@ type Paper = {
 	uploadedAt: string;
 };
 
-export async function listPapers(db: D1Database) {
+export async function listPapers(db: D1Database, files: R2Bucket) {
 	const { results } = await db
 		.prepare(
 			`SELECT c.id AS courseId, c.submitted, c.submitted_at AS submittedAt,
@@ -23,14 +24,22 @@ export async function listPapers(db: D1Database) {
 		WHERE c.last_run_id = ${currentCatalog} ORDER BY c.id`,
 		)
 		.all<Status & (Paper | { version: null })>();
-	return success(
-		results.map(({ courseId, submitted, submittedAt, ...paper }) => ({
-			courseId,
-			submitted: !!submitted,
-			submittedAt,
-			paper: paper.version ? paper : null,
-		})),
-	);
+	const courses = results.map(({ courseId, submitted, submittedAt, ...paper }) => ({
+		courseId,
+		submitted: !!submitted,
+		submittedAt,
+		paper: paper.version ? { ...paper, pdfReady: false } : null,
+	}));
+	const uploaded = courses.filter((course) => course.paper);
+	// Limit simultaneous R2 requests and keep source downloads available if a HEAD fails.
+	for (let i = 0; i < uploaded.length; i += 6) {
+		await Promise.all(uploaded.slice(i, i + 6).map(async ({courseId, paper}) => {
+			if (paper) {
+				paper.pdfReady = !!(await files.head(pdfKey(courseId, paper.version)).catch(() => null));
+			}
+		}));
+	}
+	return success(courses);
 }
 
 const submission = z.strictObject({ submitted: z.boolean() });
