@@ -101,8 +101,8 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		throw new UploadError("INVALID_TITLE", "请用唯一的一级标题（#）填写最终论文标题。");
 	}
 	const title = plain(heading.tokens).trim();
-	if (!visible.test(title) || /\p{Cc}/u.test(title)) {
-		throw new UploadError("INVALID_TITLE", "论文标题不能为空或包含控制字符。");
+	if (!visible.test(title) || /[\p{Cc}\p{Default_Ignorable_Code_Point}]|\s{2}/u.test(title)) {
+		throw new UploadError("INVALID_TITLE", "论文标题须为可见文本，请去掉连续空格和隐藏字符。");
 	}
 	const blocks: PaperBlock[] = [];
 	const paths = new Set<string>();
@@ -151,6 +151,9 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 				references = true;
 				blocks.push({ kind: "references", text });
 			} else {
+				if (text === "结论") {
+					throw new UploadError("INVALID_HEADING", "请用 ## 结论 作为结论标题。");
+				}
 				if (badLabel.test(text)) {
 					throw new UploadError("INVALID_HEADING", "摘要和关键词使用段落，参考文献使用 ## 参考文献。");
 				}
@@ -178,7 +181,8 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 			}
 			blocks.push({ kind: "image", path, caption: "图" + ++figures + " " + name });
 			if (rest.length) {
-				source(plain(rest).replace(/^\n/u, ""));
+				const tail = plain(rest);
+				source(tail.startsWith("\n") ? tail.slice(1) : "");
 			}
 			continue;
 		}
@@ -197,7 +201,7 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 			i++;
 			continue;
 		}
-		if (!visible.test(text) || badLabel.test(text) || /^(?:图|表)(?:[:：]|\s*\d)/mu.test(text)) {
+		if (!visible.test(text) || badLabel.test(text) || /^(?:图|表)[:：]/mu.test(text)) {
 			throw new UploadError("INVALID_MARKDOWN", "请检查正文空段、重复标签、图表标题或资料来源位置。");
 		}
 		body.push(text);
