@@ -31,6 +31,7 @@
 
 	let generating = $state(false);
 	let generated = $state<string>();
+	let pdfReady = $derived(course.paper && (course.paper.pdfReady || generated === course.paper.version));
 
 	async function generate() {
 		const version = course.paper?.version;
@@ -95,7 +96,6 @@
 				</label>
 			</div>
 			{#if course.paper}
-				{@const pdfReady = course.paper.pdfReady || generated === course.paper.version}
 				<p class="mb-0 mt-2 font-medium [overflow-wrap:anywhere]">{course.paper.title}</p>
 				<p class="mb-0 mt-1 text-xs text-slate-500 tabular-nums">
 					上传于 {course.paper.uploadedAt}
