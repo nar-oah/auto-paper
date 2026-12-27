@@ -1,11 +1,10 @@
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
-import { renderPdf } from "../src/browser";
+import * as browser from "../src/browser";
 import { GenerationError } from "../src/error";
 import worker from "../src/index";
 
-vi.mock("../src/browser", () => ({ renderPdf: vi.fn() }));
 
 const base = "https://paper-generation/courses/1/";
 const prefix = "papers/1/v1/";
@@ -26,7 +25,7 @@ const illustrated = source.replace(
 	"![模型](./" + image + ")\n\n资料来源：自绘。\n\n## 参考文献",
 );
 const bytes = new TextEncoder().encode("%PDF-1.7\n%%EOF");
-const render = vi.mocked(renderPdf);
+const render = vi.spyOn(browser, "renderPdf");
 
 beforeEach(() => {
 	render.mockReset().mockResolvedValue(bytes);
