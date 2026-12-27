@@ -41,7 +41,9 @@ export function layoutCoverTitle() {
 		if (right > width) {
 			continue;
 		}
-		const breaksWord = words.containing(index)?.index !== index || (/[a-z0-9'’-]$/i.test(before) && /^[a-z0-9'’-]/i.test(after));
+		const breaksWord =
+			words.containing(index)?.index !== index ||
+			(/[a-z0-9'’-]$/i.test(before) && /^[a-z0-9'’-]/i.test(after));
 		const breaksPunctuation =
 			/[\p{Ps}\p{Pi}—]\s*$/u.test(before) || /^[\p{Pe}\p{Pf}，。！？、：；…,.!?:;%％]/u.test(after);
 		const score = Math.abs(left - right) + (breaksWord || breaksPunctuation ? width : 0);
