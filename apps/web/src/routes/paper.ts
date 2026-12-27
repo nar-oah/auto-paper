@@ -2,7 +2,7 @@ import { resolve } from '$app/paths';
 import type { PageData } from './$types';
 
 export type Course = NonNullable<PageData['courses']>[number];
-export type PaperAction = 'upload' | 'download' | 'delete' | 'submission';
+export type PaperAction = 'upload' | 'download' | 'delete' | 'submission' | 'generate' | 'pdf';
 export type UploadResult = { fileName: string; error?: string };
 
 function paperPath(id: number) {
@@ -24,6 +24,14 @@ export function toggleSubmission(course: Course) {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ submitted: !course.submitted })
+	});
+}
+
+export async function generatePdf(course: Course) {
+	if (!course.paper) throw new Error('请先上传论文。');
+	await mutation(resolve('/courses/[id]/generate', { id: String(course.id) }), {
+		method: 'POST',
+		headers: { 'X-Confirm-Paper': course.paper.version }
 	});
 }
 
@@ -82,6 +90,27 @@ export async function uploadPapers(
 	return uploaded;
 }
 
+async function saveFile(response: Response, filename: string) {
+	const link = document.createElement('a');
+	link.download = filename;
+	link.href = URL.createObjectURL(await response.blob());
+	link.click();
+	setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+export async function downloadPdf(course: Course) {
+	if (!course.paper) throw new Error('请先上传论文。');
+	const response = await fetch(resolve('/courses/[id]/pdf', { id: String(course.id) }), {
+		headers: { 'X-Confirm-Paper': course.paper.version }
+	}).catch(() => null);
+	if (!response) throw new Error('下载失败，请检查网络后重试。');
+	if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== 'application/pdf') {
+		const result = await response.json<{ error?: { message?: string } }>().catch(() => null);
+		throw new Error(result?.error?.message ?? '无法下载 PDF，请刷新后重试。');
+	}
+	await saveFile(response, `paper-${course.id}.pdf`);
+}
+
 export async function download(courses: Course[], course?: Course) {
 	const path = course ? paperPath(course.id) : resolve('/requirements.zip');
 	const response = await fetch(path).catch(() => null);
@@ -110,10 +139,6 @@ export async function download(courses: Course[], course?: Course) {
 		const result = await response.json<{ error?: { message?: string } }>().catch(() => null);
 		throw new Error((result?.error?.message ?? '暂时无法下载，请刷新后重试。') + skipped);
 	}
-	const link = document.createElement('a');
-	link.download = course ? `paper-${course.id}.zip` : 'requirements.zip';
-	link.href = URL.createObjectURL(await response.blob());
-	link.click();
-	setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+	await saveFile(response, course ? `paper-${course.id}.zip` : 'requirements.zip');
 	return skipped;
 }

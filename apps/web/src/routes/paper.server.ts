@@ -46,15 +46,16 @@ export async function paperRequest(
 	const path = resource === 'requirements.zip' ? '/requirements.zip' : `/courses/${id}/${resource}`;
 	const generation = resource === 'generate' || resource === 'pdf';
 	const headers = new Headers();
-	for (const name of ['Content-Type', 'X-Confirm-Paper']) {
+	for (const name of generation ? ['X-Confirm-Paper'] : ['Content-Type', 'X-Confirm-Paper']) {
 		const value = request.headers.get(name);
 		if (value) headers.set(name, value);
 	}
 	try {
 		// The local binding uses Node fetch, which requires duplex for streamed request bodies.
+		const init = { method, headers, body: request.body, duplex: 'half' as const };
 		const response = generation
 			? await env.PAPER_GENERATION.fetch('https://paper-generation' + path, { method, headers })
-			: await env.PAPER_MANAGEMENT.fetch(base + path, { method, headers, body: request.body, duplex: 'half' });
+			: await env.PAPER_MANAGEMENT.fetch(base + path, init);
 		const resultHeaders = new Headers({
 			'Cache-Control': 'private, no-store',
 			'X-Content-Type-Options': 'nosniff'
