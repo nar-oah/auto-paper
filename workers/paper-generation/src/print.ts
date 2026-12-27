@@ -36,7 +36,7 @@ async function checkResources(page: Page) {
 			probe.className = "font-probe";
 			probe.style.font = `${weight} 12pt "${family}"`;
 			probe.textContent = sample;
-			document.querySelector("body")?.append(probe);
+			document.body.insertAdjacentElement("beforeend", probe);
 			const loaded = await document.fonts.load(probe.style.font, sample).catch(() => []);
 			if (loaded.length !== 1 || loaded[0].status !== "loaded") {
 				return { font: file };
