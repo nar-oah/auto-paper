@@ -1,28 +1,20 @@
 {
-	"name": "cover-generation",
+	"name": "paper-generation",
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"dev": "pnpm exec cf dev",
-		"build": "pnpm exec cf build",
-		"deploy": "pnpm exec cf deploy",
-		"check": "pnpm run typecheck && vp check",
+		"dev": "cf dev",
+		"build": "cf build",
+		"deploy": "cf deploy",
+		"check": "cf workers types && vp check",
 		"format": "vp fmt",
 		"test": "vp test",
-		"typecheck": "pnpm exec cf workers types && tsc --noEmit"
-	},
-	"dependencies": {
-		"docxtemplater": "^3.72.0",
-		"entities": "^9.0.0",
-		"marked": "^18.4.4",
-		"pizzip": "^3.3.0",
-		"zod": "^4.6.7"
+		"typecheck": "cf workers types && vp check --no-fmt --no-lint"
 	},
 	"devDependencies": {
 		"@cloudflare/oxlint-config": "0.3.0",
 		"@cloudflare/vite-plugin": "^2.0.0",
 		"@cloudflare/vitest-plugin": "^1.8.3",
-		"@types/node": "^26.6.12",
 		"cf": "^1.4.0",
 		"typescript": "^7.0.2",
 		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
