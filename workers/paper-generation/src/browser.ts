@@ -53,7 +53,6 @@ export async function renderPdf(binding: BrowserRun, resources: Fetcher, html: s
 		if (error instanceof GenerationError) {
 			throw error;
 		}
-		if (import.meta.env.DEV) console.error(error);
 		if (error instanceof Error && /\b429\b|rate limit|browser time limit/i.test(error.message)) {
 			throw new GenerationError(
 				"BROWSER_LIMIT",

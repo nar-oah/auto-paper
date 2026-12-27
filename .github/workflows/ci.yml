@@ -25,4 +25,12 @@ jobs:
       - run: pnpm check
       - run: pnpm db:migrate:local
       - run: pnpm test
+      - name: Reject missing private fonts in Chromium
+        run: CHROMIUM_PATH="$(command -v google-chrome)" pnpm verify:pdf -t 'rejects missing fonts'
       - run: pnpm build
+      - name: Check compressed PDF Worker size against the Free plan
+        run: |
+          bundle=workers/paper-generation/.cloudflare/output/v1/workers/default/bundle
+          bytes=$(find "$bundle" -type f ! -name '*.map' -exec gzip -c {} + | wc -c)
+          echo "Compressed Worker size = $bytes bytes"
+          test "$bytes" -gt 0 && test "$bytes" -le 3145728
