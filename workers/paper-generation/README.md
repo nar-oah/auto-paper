@@ -4,10 +4,10 @@
 
 ## 接口和版本
 
-| 请求 | 结果 |
-| --- | --- |
+| 请求                         | 结果                                                                                |
+| ---------------------------- | ----------------------------------------------------------------------------------- |
 | `POST /courses/:id/generate` | 生成或重新生成当前版本，成功返回 `{"ok":true,"data":{"courseId":11,"version":"…"}}` |
-| `GET /courses/:id/pdf` | 流式下载 `paper-{id}.pdf`，返回 `application/pdf`、`private, no-store` |
+| `GET /courses/:id/pdf`       | 流式下载 `paper-{id}.pdf`，返回 `application/pdf`、`private, no-store`              |
 
 课程页为两个请求携带 `X-Confirm-Paper`，取值为 [论文管理](../paper-management/README.md) 返回的当前版本。只处理最近一次已发布课程目录中的论文。上传和打印都使用 [paper-source](../../packages/paper-source/markdown.ts)，按要求包内的 AGENTS.md 校验。课程名称取自 D1，封面和正文标题取自同一个 H1。学年按上海时间 9 月开始，2 月至 8 月为第二学期。
 
@@ -19,12 +19,12 @@
 
 准备有使用权限的原文件，放在仓库外目录，或放在 Git 已忽略的 `.cloudflare/fonts/`。不要提交字体、在 CSS 中引用系统字体文件、开放 R2 或使用外部字体站。生产与本地 R2 都通过 `FILES` 读取以下固定键。
 
-| 对象键 | CSS 字体 | 字重 |
-| --- | --- | --- |
-| `fonts/simsun.ttc` | SimSun 宋体 | 400，中文标题按 CSS 加粗 |
-| `fonts/simhei.ttf` | SimHei 黑体 | 400 |
-| `fonts/times.ttf` | Times New Roman | 400 |
-| `fonts/timesbd.ttf` | Times New Roman | 700 |
+| 对象键              | CSS 字体        | 字重                     |
+| ------------------- | --------------- | ------------------------ |
+| `fonts/simsun.ttc`  | SimSun 宋体     | 400，中文标题按 CSS 加粗 |
+| `fonts/simhei.ttf`  | SimHei 黑体     | 400                      |
+| `fonts/times.ttf`   | Times New Roman | 400                      |
+| `fonts/timesbd.ttf` | Times New Roman | 700                      |
 
 以下命令在仓库根目录执行。`CHROMIUM_PATH` 指向本机 Chromium、Chrome 或 chrome-headless-shell 的可执行文件。验证脚本从本地目录拦截提供资源，不访问 R2 和 Cloudflare 账户。
 
@@ -54,7 +54,7 @@ pnpm dev:generation
 
 ### TTC 兼容性
 
-CSS 不指定格式提示，让 Chromium 识别字体内容。先等待四个 FontFace 加载、所有图片解码，再用 CDP 的 `CSS.getPlatformFontsForNode` 检查实际字形提供者、PostScript 名及自定义字体标记。缺字库、错误字重文件、错误集合成员或宿主机替代字体都会中止打印。本机 Chromium 159 实测可直接加载原始 SimSun TTC。
+CSS 不指定格式提示，让 Chromium 识别字体内容。先等待四个 FontFace 加载、所有图片解码，再用 CDP 的 `CSS.getPlatformFontsForNode` 按论文中实际出现的字符检查字形提供者、PostScript 名及自定义字体标记。缺字库、错误字重文件、错误集合成员或宿主机替代字体都会中止打印。本机 Chromium 159 实测可直接加载原始 SimSun TTC。
 
 若目标 Chromium 拒绝该 TTC，先核对集合中 SimSun 的序号。仅在许可允许时用本地 FontTools 提取单个字面，下例假设 SimSun 是第 0 个。不要覆盖原字体。保留 R2 的既定对象键，单独把提取结果以 `font/ttf` 写入本地键并复测。
 
