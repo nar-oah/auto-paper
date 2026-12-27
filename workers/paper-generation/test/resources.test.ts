@@ -4,7 +4,9 @@ import { expect, it } from "vite-plus/test";
 
 const host = "http://paper.internal";
 const png = Uint8Array.from(
-	atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="),
+	atob(
+		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+	),
 	(char) => char.charCodeAt(0),
 );
 
@@ -20,11 +22,13 @@ it("streams only the four private font keys and declares the collection MIME typ
 		await env.FILES.put("fonts/" + name, name);
 		const response = await binding.fetch(host + path);
 		expect(response.status).toBe(200);
-		expect(response.headers.get("Content-Type")).toBe(name.endsWith(".ttc") ? "font/collection" : "font/ttf");
+		expect(response.headers.get("Content-Type")).toBe(
+			name.endsWith(".ttc") ? "font/collection" : "font/ttf",
+		);
 		expect(response.headers.get("Cache-Control")).toContain("no-store");
 		expect(response.headers.get("Access-Control-Allow-Origin")).toBe("null");
 		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-		expect(await response.text()).toBe(name);
+		expect(new TextDecoder().decode(await response.arrayBuffer())).toBe(name);
 	}
 });
 

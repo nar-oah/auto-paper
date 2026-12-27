@@ -43,7 +43,6 @@ afterAll(async () => browser?.close());
 async function newPage(fault?: "missing" | "swapped" | "image") {
 	const page = await browser.newPage();
 	await page.setRequestInterception(true);
-	page.on("console", msg=>console.log(msg.text())); page.on("requestfailed", req=>console.log(req.url().slice(0,100),req.failure()));
 	page.on("request", async (request) => {
 		const url = new URL(request.url());
 		if (url.protocol === "data:") {
@@ -110,7 +109,6 @@ ${rows}
 [1] Knuth D E. The TeXbook[M]. Addison-Wesley, 1984.`;
 	const paper = parseMarkdown(new TextEncoder().encode(text).buffer, "示例");
 	const html = renderHtml("国际金融", paper, new Date("2026-12-01"));
-	console.log(html.slice(0,620), fonts);
 	// Local and Cloudflare Puppeteer use separate nominal CDP classes.
 	return printPaper(page as unknown as RemotePage, html);
 }
