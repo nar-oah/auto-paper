@@ -4,7 +4,10 @@ import { handlePaper } from "./paper";
 export { PaperResources } from "./resources";
 
 function failure(status: number, code: string, message?: string) {
-	return Response.json({ok: false, error:{code,message}}, {status,headers:{"Cache-Control":"no-store"}});
+	return Response.json(
+		{ ok: false, error: { code, message } },
+		{ status, headers: { "Cache-Control": "no-store" } },
+	);
 }
 
 export default {

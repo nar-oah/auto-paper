@@ -18,8 +18,16 @@ export async function renderPdf(binding: BrowserRun, resources: Fetcher, html: s
 			throw error;
 		}
 		if (error instanceof Error && /\b429\b|rate limit|browser time limit/i.test(error.message)) {
-			throw new GenerationError("BROWSER_LIMIT", "Browser Run 启动过于频繁或额度已用完，请稍后重试。", 429);
+			throw new GenerationError(
+				"BROWSER_LIMIT",
+				"Browser Run 启动过于频繁或额度已用完，请稍后重试。",
+				429,
+			);
 		}
-		throw new GenerationError("BROWSER_FAILED", "浏览器渲染失败，请检查 Browser Run 绑定和用量后重试。", 503);
+		throw new GenerationError(
+			"BROWSER_FAILED",
+			"浏览器渲染失败，请检查 Browser Run 绑定和用量后重试。",
+			503,
+		);
 	}
 }

@@ -43,7 +43,9 @@
 body {
 	margin: 0;
 	color: black;
-	font: 400 12pt/1.5 "Times New Roman", "SimSun";
+	font:
+		400 12pt/1.5 "Times New Roman",
+		"SimSun";
 }
 
 main {
