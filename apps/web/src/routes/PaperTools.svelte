@@ -3,6 +3,8 @@
 	import {
 		deletePaper,
 		download,
+		downloadPdf,
+		generatePdf,
 		toggleSubmission,
 		uploadPapers,
 		type Course,
@@ -37,7 +39,7 @@
 	}
 
 	async function perform(operation: () => Promise<boolean>) {
-		if (busy) return;
+		if (busy) return false;
 		pending = true;
 		error = '';
 		skipped = '';
@@ -46,8 +48,10 @@
 				await refreshAll();
 				if (target) target = courses.find((course) => course.id === target?.id) ?? target;
 			}
+			return true;
 		} catch (e) {
 			error = e instanceof Error ? e.message : '操作失败，请刷新后重试。';
+			return false;
 		} finally {
 			pending = false;
 		}
@@ -66,12 +70,20 @@
 		return false;
 	}
 
-	export function run(action: PaperAction, course: Course) {
-		if (action === 'upload') return choose(course);
-		void perform(async () => {
+	export async function run(action: PaperAction, course: Course) {
+		if (action === 'upload') {
+			choose(course);
+			return true;
+		}
+		return perform(async () => {
 			if (action === 'download') return save(course);
 			if (action === 'delete') return deletePaper(course);
-			await toggleSubmission(course);
+			if (action === 'pdf') {
+				await downloadPdf(course);
+				return false;
+			}
+			if (action === 'generate') await generatePdf(course);
+			else await toggleSubmission(course);
 			return true;
 		});
 	}
@@ -149,7 +161,7 @@
 		{target
 			? '请选择这门课程的单份论文。'
 			: '保留 manifest.json 或按课程名为 Markdown 文件命名。已有论文或已提交的课程会跳过。'}
-		正文须有唯一一级标题。PNG、JPEG 图片放在与 Markdown 同名的目录中，含图时请选择文件夹或 ZIP。
+		请按需求包内的 AGENTS.md 编写论文。PNG、JPEG 图片放在与 Markdown 同名的目录中，含图时请选择文件夹或 ZIP。
 	</p>
 	<input
 		hidden

@@ -17,7 +17,7 @@
 	let submitting = $state<string | null>(null);
 	let networkError = $state<ActionData>(null);
 	let feedback = $derived(submitting ? null : (networkError ?? form));
-	let paperTools = $state<{ run(action: PaperAction, course: Course): void }>();
+	let paperTools = $state<{ run(action: PaperAction, course: Course): Promise<boolean> }>();
 	let paperBusy = $state(false);
 	let busy = $derived(refreshing || submitting !== null || paperBusy);
 	let groups = $derived.by(() => {

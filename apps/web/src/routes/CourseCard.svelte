@@ -26,8 +26,22 @@
 		busy?: boolean;
 		submitting?: string | null;
 		feedback?: ActionData;
-		onPaper?: (action: PaperAction) => void;
+		onPaper?: (action: PaperAction) => Promise<boolean> | undefined;
 	} = $props();
+
+	let generating = $state(false);
+	let generated = $state<string>();
+
+	async function generate() {
+		const version = course.paper?.version;
+		generating = true;
+		generated = undefined;
+		try {
+			if (await onPaper?.('generate')) generated = version;
+		} finally {
+			generating = false;
+		}
+	}
 </script>
 
 <article
@@ -85,6 +99,29 @@
 				<p class="mb-0 mt-1 text-xs text-slate-500 tabular-nums">
 					上传于 {course.paper.uploadedAt}
 				</p>
+				<div class="mt-3 flex flex-wrap items-center gap-3" aria-live="polite">
+					<button
+						class="cursor-pointer rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white font-medium hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+						type="button"
+						disabled={busy}
+						onclick={generate}
+					>
+						{generating ? '正在生成 PDF…' : course.paper.pdfReady ? '重新生成 PDF' : '生成 PDF'}
+					</button>
+					{#if course.paper.pdfReady}
+						<button
+							class="cursor-pointer bg-transparent p-0 text-sm text-blue-700 font-medium hover:underline disabled:opacity-60"
+							type="button"
+							disabled={busy}
+							onclick={() => onPaper?.('pdf')}
+						>
+							下载 PDF
+						</button>
+						{#if generated === course.paper.version}
+							<span class="text-xs text-emerald-700">生成成功</span>
+						{/if}
+					{/if}
+				</div>
 			{/if}
 			<div class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
 				<button
