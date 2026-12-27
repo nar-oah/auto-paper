@@ -1,10 +1,8 @@
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
-import * as browser from "../src/browser";
 import { GenerationError } from "../src/error";
 import worker from "../src/index";
-
 
 const base = "https://paper-generation/courses/1/";
 const prefix = "papers/1/v1/";
@@ -25,7 +23,7 @@ const illustrated = source.replace(
 	"![模型](./" + image + ")\n\n资料来源：自绘。\n\n## 参考文献",
 );
 const bytes = new TextEncoder().encode("%PDF-1.7\n%%EOF");
-const render = vi.spyOn(browser, "renderPdf");
+const render = vi.spyOn(await import("../src/browser"), "renderPdf");
 
 beforeEach(() => {
 	render.mockReset().mockResolvedValue(bytes);
@@ -49,7 +47,7 @@ async function seed(markdown = source, assets = {}) {
 
 function request(action: "generate" | "pdf", version = "v1", files = env.FILES) {
 	return worker.fetch(
-		new Request(base + action, {
+		new Request<unknown, IncomingRequestCfProperties>(base + action, {
 			method: action === "generate" ? "POST" : "GET",
 			headers: { "X-Confirm-Paper": version },
 		}),

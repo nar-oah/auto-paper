@@ -1,6 +1,10 @@
-import type { Page } from "@cloudflare/puppeteer";
+import type { CDPSession, Page } from "@cloudflare/puppeteer";
 import { layoutCoverTitle } from "./cover";
 import { GenerationError } from "./error";
+
+type PrintPage = Pick<Page, "evaluate" | "emulateMediaType" | "setContent" | "pdf"> & {
+	createCDPSession(): Promise<Pick<CDPSession, "send" | "detach">>;
+};
 
 const fonts = [
 	{ family: "SimSun", weight: 400, sample: "论文", file: "simsun.ttc", name: "SimSun" },
@@ -29,7 +33,7 @@ function badFont(file: string) {
 	);
 }
 
-async function checkResources(page: Page) {
+async function checkResources(page: PrintPage) {
 	const failure = await page.evaluate(async (faces) => {
 		for (const { family, weight, sample, file } of faces) {
 			const probe = document.createElement("span");
@@ -86,7 +90,7 @@ async function checkResources(page: Page) {
 	);
 }
 
-export async function printPaper(page: Page, html: string) {
+export async function printPaper(page: PrintPage, html: string) {
 	await page.emulateMediaType("print");
 	await page.setContent(html, { waitUntil: "load" });
 	await checkResources(page);

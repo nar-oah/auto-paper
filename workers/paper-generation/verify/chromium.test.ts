@@ -1,10 +1,9 @@
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { env } from "node:process";
-import type { Page as RemotePage } from "@cloudflare/puppeteer";
 import { parseMarkdown } from "@auto-paper/paper-source";
 import puppeteer from "puppeteer-core";
-import type { Page, Browser } from "puppeteer-core";
+import type { Page, Browser, HTTPRequest } from "puppeteer-core";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 import { renderHtml } from "../src/html";
 import { printPaper } from "../src/print";
@@ -43,7 +42,7 @@ afterAll(async () => browser?.close());
 async function newPage(fault?: "missing" | "swapped" | "image") {
 	const page = await browser.newPage();
 	await page.setRequestInterception(true);
-	page.on("request", async (request) => {
+	async function serve(request: HTTPRequest) {
 		const url = new URL(request.url());
 		if (url.protocol === "data:") {
 			return request.continue();
@@ -69,6 +68,9 @@ async function newPage(fault?: "missing" | "swapped" | "image") {
 			headers: { "Access-Control-Allow-Origin": "null" },
 			body: body ?? "",
 		});
+	}
+	page.on("request", (request) => {
+		void serve(request);
 	});
 	return page;
 }
@@ -109,8 +111,7 @@ ${rows}
 [1] Knuth D E. The TeXbook[M]. Addison-Wesley, 1984.`;
 	const paper = parseMarkdown(new TextEncoder().encode(text).buffer, "示例");
 	const html = renderHtml("国际金融", paper, new Date("2026-12-01"));
-	// Local and Cloudflare Puppeteer use separate nominal CDP classes.
-	return printPaper(page as unknown as RemotePage, html);
+	return printPaper(page, html);
 }
 
 it("rejects missing fonts even when the host has locally installed fonts", async () => {
