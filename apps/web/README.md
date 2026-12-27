@@ -1,10 +1,11 @@
 # Auto Paper 课程页
 
-SvelteKit 服务端通过 `cloudflare.config.ts` 配置的三个 Service Binding 读取数据、提交课程同步和论文要求分析任务、管理论文。
+SvelteKit 服务端通过 `cloudflare.config.ts` 配置的四个 Service Binding 读取数据、提交课程同步和论文要求分析任务、管理论文并生成 PDF。
 
 - `COURSE_SYNC` 提供最新同步状态、当前课程、候选附件和原件下载，以及考试、作业的纯文本正文。
 - `REQUIREMENT_ANALYSIS` 每次加载通过 `GET /analyses` 一次读取当前资料的分析状态及结构化结果。页面按课程、节点、来源类型、资料 ID 和 SHA-256 匹配，避免刷新时显示旧资料的结果。
 - `PAPER_MANAGEMENT` 通过 `GET /papers` 批量获取提交状态和当前论文摘要。下载与写入经同源端点转发给[论文管理 Worker](../../workers/paper-management/README.md)，Web 无需访问 D1 或 R2。
+- `PAPER_GENERATION` 通过 `POST /courses/:id/generate` 生成论文，通过 `GET /courses/:id/pdf` 下载。两个同源端点只向[论文生成 Worker](../../workers/paper-generation/README.md) 转发当前版本的 `X-Confirm-Paper`。课程列表通过 `paper.pdfReady` 显示生成状态，刷新页面不会启动 Chromium。
 
 一门课中至少有一份资料分析成功且 `requirement` 非空，课程才显示“已获取论文要求”。每份“论文要求”默认折叠，点击可独立展开或收起。题目和要求按原顺序展示，未给出的提交信息显示“未说明”。附件可下载原件，考试和作业可展开查看原文。
 
@@ -18,6 +19,7 @@ SvelteKit 服务端通过 `cloudflare.config.ts` 配置的三个 Service Binding
 2. 按 `AGENTS.md` 编写论文，保留 `manifest.json` 和原文件名。用正文替换各课程的需求，使用唯一一级标题。图片示例为 `管理学原理.md` 引用 `![研究框架](./管理学原理/framework.png)`。
 3. 点击“批量上传论文”，选择文件夹、ZIP 或单个 Markdown。ZIP 在浏览器内解压。无清单时文件名必须精确匹配唯一课程名。每门单独显示结果，已有论文或已提交的课程会跳过。
 4. 在课程卡片中可单独上传、重新上传、下载源文件或删除。替换或删除前请核对课程 ID 和文件名，确认后旧版本会被清理。网络故障时先刷新核对当前版本。
+5. 点击“生成 PDF”，等待生成成功后点击“下载 PDF”。同一版本可“重新生成 PDF”。重新上传后需为新版本生成 PDF。若提示版本已变化，请刷新后核对当前标题再操作。生成和下载均不会改变提交状态。
 
 ## 手动同步
 
@@ -48,14 +50,15 @@ pnpm test
 pnpm build
 ```
 
-测试使用本地模拟绑定，覆盖按钮状态、课程范围校验、分页、并发提交和错误反馈，不访问学校或调用模型。联调时在仓库根目录应用本地迁移，再分别在四个终端运行以下开发命令。
+测试使用本地模拟绑定，覆盖按钮状态、课程范围校验、分页、并发提交、PDF 版本校验和错误反馈，不访问学校或调用模型。联调时在仓库根目录应用本地迁移，按[论文生成说明](../../workers/paper-generation/README.md)准备私有字体，再分别在五个终端运行以下开发命令。
 
 ```sh
 pnpm db:migrate:local
 pnpm dev:analysis
 pnpm dev:sync
 pnpm dev:paper
+pnpm dev:generation
 pnpm dev:web --host 127.0.0.1
 ```
 
-根脚本使用项目级 `.cloudflare/registry/`，三个 Worker 的 Vite 配置分别允许内部主机名 `course-sync`、`requirement-analysis` 和 `paper-management`。若单独在子项目启动，需将四个进程的 `CLOUDFLARE_DEV_REGISTRY_PATH` 设为同一绝对路径。首次升级时先按[根目录说明](../../README.md#d1-与本地存储)保留已有本地数据。
+根脚本使用项目级 `.cloudflare/registry/`，四个 Worker 的 Vite 配置分别允许内部主机名 `course-sync`、`requirement-analysis`、`paper-management` 和 `paper-generation`。若单独在子项目启动，需将五个进程的 `CLOUDFLARE_DEV_REGISTRY_PATH` 设为同一绝对路径。首次升级时先按[根目录说明](../../README.md#d1-与本地存储)保留已有本地数据。

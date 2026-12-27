@@ -3,10 +3,13 @@ export function layoutCoverTitle() {
 	const course = document.querySelector<HTMLElement>(".cover-course");
 	const line = document.querySelector<HTMLElement>(".cover-title-line");
 	const text = line?.querySelector("span");
-	if (!course || !line?.parentElement || !text) {
+	if (!course || !line || !text) {
 		throw new Error("Missing cover fields");
 	}
-	if (course.getBoundingClientRect().height > 2 * Number.parseFloat(getComputedStyle(course).lineHeight)) {
+	if (
+		course.getBoundingClientRect().height >
+		2 * Number.parseFloat(getComputedStyle(course).lineHeight)
+	) {
 		return "COURSE_NAME_TOO_LONG";
 	}
 
@@ -16,19 +19,27 @@ export function layoutCoverTitle() {
 		text.textContent = value;
 		return text.getBoundingClientRect().width;
 	};
-	if (measure(title) <= width) {return null;}
+	if (measure(title) <= width) {
+		return null;
+	}
 
 	// Balance both lines, preferring intact words and paired punctuation when possible.
 	let split = 0;
 	let bestScore = Infinity;
 	for (const { index } of new Intl.Segmenter("zh-CN").segment(title)) {
-		if (index === 0) {continue;}
+		if (index === 0) {
+			continue;
+		}
 		const before = title.slice(0, index);
 		const after = title.slice(index);
 		const left = measure(before.trimEnd());
-		if (left > width) {break;}
+		if (left > width) {
+			break;
+		}
 		const right = measure(after.trimStart());
-		if (right > width) {continue;}
+		if (right > width) {
+			continue;
+		}
 		const breaksWord = /[a-z0-9'’-]$/i.test(before) && /^[a-z0-9'’-]/i.test(after);
 		const breaksPunctuation =
 			/[\p{Ps}\p{Pi}—]\s*$/u.test(before) || /^[\p{Pe}\p{Pf}，。！？、：；…,.!?:;%％]/u.test(after);
@@ -38,11 +49,14 @@ export function layoutCoverTitle() {
 			split = index;
 		}
 	}
-	if (!split) {return "PAPER_TITLE_TOO_LONG";}
+	if (!split) {
+		return "PAPER_TITLE_TOO_LONG";
+	}
 
 	text.textContent = title.slice(0, split).trimEnd();
-	const second = line.cloneNode(false);
+	const second = document.createElement("div");
+	second.className = line.className;
 	second.textContent = title.slice(split).trimStart();
-	line.parentElement.append(second);
+	line.insertAdjacentElement("afterend", second);
 	return null;
 }

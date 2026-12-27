@@ -39,7 +39,7 @@ export async function deletePaper(course: Course) {
 	if (
 		!course.paper ||
 		!confirm(
-			`确认删除「${course.name}」（课程 ID ${course.id}）的论文源文件和图片？提交状态将保持不变。`
+			`确认删除「${course.name}」（课程 ID ${course.id}）的论文源文件、图片和已生成的 PDF？提交状态将保持不变。`
 		)
 	)
 		return false;
@@ -67,7 +67,7 @@ export async function uploadPapers(
 		}
 		const headers = new Headers();
 		if (target && (target.submitted || target.paper)) {
-			const action = target.paper ? '替换已有论文源文件和图片' : '上传论文源文件';
+			const action = target.paper ? '替换论文源文件和图片，并移除旧版 PDF' : '上传论文源文件';
 			const status = target.submitted ? '课程已提交，' : '';
 			if (
 				!confirm(

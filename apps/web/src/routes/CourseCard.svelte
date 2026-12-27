@@ -88,13 +88,14 @@
 						class="m-0 size-4 cursor-pointer accent-blue-600"
 						onchange={(event) => {
 							event.currentTarget.checked = course.submitted;
-							onPaper?.('submission');
+							void onPaper?.('submission');
 						}}
 					/>
 					已提交
 				</label>
 			</div>
 			{#if course.paper}
+				{@const pdfReady = course.paper.pdfReady || generated === course.paper.version}
 				<p class="mb-0 mt-2 font-medium [overflow-wrap:anywhere]">{course.paper.title}</p>
 				<p class="mb-0 mt-1 text-xs text-slate-500 tabular-nums">
 					上传于 {course.paper.uploadedAt}
@@ -106,9 +107,9 @@
 						disabled={busy}
 						onclick={generate}
 					>
-						{generating ? '正在生成 PDF…' : course.paper.pdfReady ? '重新生成 PDF' : '生成 PDF'}
+						{generating ? '正在生成 PDF…' : pdfReady ? '重新生成 PDF' : '生成 PDF'}
 					</button>
-					{#if course.paper.pdfReady}
+					{#if pdfReady}
 						<button
 							class="cursor-pointer bg-transparent p-0 text-sm text-blue-700 font-medium hover:underline disabled:opacity-60"
 							type="button"
