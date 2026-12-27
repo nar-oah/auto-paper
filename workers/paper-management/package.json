@@ -13,9 +13,8 @@
 	},
 	"dependencies": {
 		"@auto-paper/analysis-schedule": "workspace:*",
-		"entities": "^9.0.0",
+		"@auto-paper/paper-source": "workspace:*",
 		"fflate": "^0.8.4",
-		"marked": "^18.4.4",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
