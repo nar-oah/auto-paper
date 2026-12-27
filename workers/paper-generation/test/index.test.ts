@@ -108,18 +108,26 @@ it("regenerates one PDF from the current Markdown, publishes its version and str
 			(c) => c.charCodeAt(0),
 		),
 	);
+	const imageStatuses: number[] = [];
+	render.mockImplementationOnce(async (_, resources) => {
+		for (const index of [0, 1]) {
+			const response = await resources.fetch("http://paper.internal/images/" + index);
+			imageStatuses.push(response.status);
+			await response.arrayBuffer();
+		}
+		return bytes;
+	});
 	const response = await request("generate");
 	expect(await response.json()).toEqual({ ok: true, data: { courseId: 1, version: "v1" } });
 	expect(response.headers.get("Cache-Control")).toContain("no-store");
 	expect(render).toHaveBeenCalledOnce();
-	const [, resources, html] = render.mock.calls[0];
+	const [, , html] = render.mock.calls[0];
 	expect(html).toContain("管理学原理");
 	expect(html).toContain("<h1>论文标题</h1>");
 	expect(html).not.toContain("旧标题");
 	expect(html).not.toContain(prefix);
 	expect(html).toContain("http://paper.internal/images/0");
-	expect((await resources.fetch("http://paper.internal/images/0")).status).toBe(200);
-	expect((await resources.fetch("http://paper.internal/images/1")).status).toBe(404);
+	expect(imageStatuses).toEqual([200, 404]);
 	expect((await env.FILES.head(pdfKey))?.httpMetadata?.contentType).toBe("application/pdf");
 	const pdf = await request("pdf");
 	expect(pdf.headers.get("Content-Type")).toBe("application/pdf");
@@ -220,7 +228,10 @@ it("preserves the last good PDF on browser and storage errors and redacts unexpe
 		get: env.FILES.get.bind(env.FILES),
 		put: vi.fn().mockRejectedValue(new Error("write failed")),
 	});
-	await failure(await request("generate", "v1", files), 503, "R2_WRITE");
+	await expect(request("generate", "v1", files)).rejects.toMatchObject({
+		status: 503,
+		code: "R2_WRITE",
+	});
 	expect(new Uint8Array(await (await request("pdf")).arrayBuffer())).toEqual(bytes);
 });
 
