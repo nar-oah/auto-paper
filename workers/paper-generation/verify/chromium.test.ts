@@ -1,6 +1,6 @@
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { env } from "node:process";
+import { env, memoryUsage, threadCpuUsage } from "node:process";
 import { parseMarkdown } from "@auto-paper/paper-source";
 import puppeteer from "puppeteer-core";
 import type { Page, Browser, HTTPRequest } from "puppeteer-core";
@@ -75,7 +75,7 @@ async function newPage(fault?: "missing" | "swapped" | "image") {
 	return page;
 }
 
-async function print(page: Page, title: string) {
+async function print(page: Page, title: string, report = false) {
 	const paragraphs = "用于验证边界处的图题和来源。\n\n".repeat(28);
 	const rows = Array.from({ length: 90 }, (_, n) => `| R${n + 1} | 跨页演示 | ${n + 1} |`).join(
 		"\n",
@@ -109,9 +109,26 @@ ${rows}
 ## 参考文献
 
 [1] Knuth D E. The TeXbook[M]. Addison-Wesley, 1984.`;
+	const before = memoryUsage().heapUsed;
+	const cpu = threadCpuUsage();
 	const paper = parseMarkdown(new TextEncoder().encode(text).buffer, "示例");
 	const html = renderHtml("国际金融", paper, new Date("2026-12-01"));
-	return printPaper(page, html);
+	const { user, system } = threadCpuUsage(cpu);
+	const heapDelta = memoryUsage().heapUsed - before;
+	const started = performance.now();
+	const pdf = await printPaper(page, html);
+	if (report) {
+		const metrics = {
+			localParseAndHtmlCpuMs: (user + system) / 1000,
+			localParseAndHtmlHeapDeltaBytes: heapDelta,
+			localPrintWallMs: Math.round(performance.now() - started),
+			htmlBytes: Buffer.byteLength(html),
+			pdfBytes: pdf.byteLength,
+		};
+		await mkdir(output, { recursive: true });
+		await writeFile(join(output, title + ".json"), JSON.stringify(metrics, null, 2));
+	}
+	return pdf;
 }
 
 it("rejects missing fonts even when the host has locally installed fonts", async () => {
@@ -155,7 +172,7 @@ it.each(["国际资本流动与汇率", "国际资本流动对人民币汇率动
 	"prints a complete paper with %s",
 	async (title) => {
 		const page = await newPage();
-		const bytes = await print(page, title);
+		const bytes = await print(page, title, true);
 		const lines = await page.$$eval(".cover-title-line", (nodes) => nodes.length);
 		expect(lines).toBe(title.length > 16 ? 2 : 1);
 		const sizes = await page.$eval("figure img", (image) => [
@@ -165,7 +182,6 @@ it.each(["国际资本流动与汇率", "国际资本流动对人民币汇率动
 		]);
 		expect(sizes[1]).toBeLessThan(sizes[0]);
 		expect(sizes[1] / sizes[2]).toBeCloseTo(1.5, 2);
-		await mkdir(output, { recursive: true });
 		await writeFile(join(output, `paper-${lines}.pdf`), bytes);
 		await verifyPages(bytes, title);
 		await page.close();

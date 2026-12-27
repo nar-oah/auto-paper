@@ -30,7 +30,10 @@ export class PaperResources extends WorkerEntrypoint<Env, { images: Array<string
 			if (!file) {
 				return missing();
 			}
-			headers.set("Content-Type", font);
+			headers.set(
+				"Content-Type",
+				file.httpMetadata?.contentType === "font/ttf" ? "font/ttf" : font,
+			);
 			return new Response(file.body, { headers });
 		}
 		const index = /^images\/(0|[1-9]\d*)$/.exec(key);
