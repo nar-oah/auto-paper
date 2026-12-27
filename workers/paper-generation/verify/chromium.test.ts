@@ -43,6 +43,7 @@ afterAll(async () => browser?.close());
 async function newPage(fault?: "missing" | "swapped" | "image") {
 	const page = await browser.newPage();
 	await page.setRequestInterception(true);
+	page.on("console", msg=>console.log(msg.text())); page.on("requestfailed", req=>console.log(req.url().slice(0,100),req.failure()));
 	page.on("request", async (request) => {
 		const url = new URL(request.url());
 		if (url.protocol === "data:") {

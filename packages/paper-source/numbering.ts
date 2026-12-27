@@ -26,7 +26,8 @@ export function chapterNumbers() {
 	let minor = 0;
 	let sub = 0;
 	return (level: 1 | 2 | 3, text: string) => {
-		if (prefixes.some((pattern) => pattern.test(text.normalize("NFKC")))) {
+		const normalized = text.normalize("NFKC");
+		if (prefixes.some((pattern) => pattern.test(normalized))) {
 			throw new UploadError("INVALID_HEADING", "请去掉手动添加的章节编号：" + text);
 		}
 		switch (level) {

@@ -81,6 +81,8 @@ function current() {
 	return env.DB.prepare("SELECT version FROM papers WHERE course_id = 1").first<string>("version");
 }
 
+const list = async () => (await exports.default.fetch("https://paper-management/papers")).json();
+
 async function keys() {
 	return (await env.FILES.list()).objects.map((item) => item.key);
 }
@@ -294,7 +296,6 @@ it("rejects invalid paper structure with a specific error before storing any obj
 
 it("only reports the current PDF and cleans generated files on replacement and deletion", async () => {
 	const version = await create();
-	const list = async () => (await exports.default.fetch("https://paper-management/papers")).json();
 	const pdf = `papers/1/${version}/paper.pdf`;
 	await env.FILES.put(pdf, "pdf");
 	expect(await list()).toMatchObject({ data: [{ paper: { version, pdfReady: true } }] });

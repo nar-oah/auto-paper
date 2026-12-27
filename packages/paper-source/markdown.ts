@@ -1,6 +1,6 @@
 import { decodeHTMLStrict } from "entities";
 import { marked } from "marked";
-import type { MarkedToken, Token, Tokens } from "marked";
+import type { Token, Tokens } from "marked";
 import { imagePath, UploadError } from "./files";
 import { chapterNumbers } from "./numbering";
 import { checkCitations, checkReference } from "./references";
@@ -11,7 +11,9 @@ export type PaperBlock =
 	| { kind: "abstract" | "keywords" | "body" | "references" | "reference" | "source"; text: string }
 	| { kind: "heading"; level: 1 | 2 | 3; text: string }
 	| { kind: "image"; path: string; caption: string }
-	| { kind: "table"; header: string[]; rows: string[][]; caption: string };
+	| { kind: "table"; header: Array<string>; rows: Array<Array<string>>; caption: string };
+
+type BlockToken = Tokens.Heading | Tokens.Paragraph | Tokens.Table;
 
 const visible = /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}]/u;
 const badLabel =
@@ -26,7 +28,7 @@ function unsupported(token: Token): never {
 }
 
 // Keep URLs as inert text, including GFM's automatic links in bibliography entries.
-function plain(tokens: Token[]) {
+function plain(tokens: Array<Token>) {
 	let value = "";
 	for (const token of tokens) {
 		if (token.type === "text" && !token.tokens) {
@@ -59,11 +61,18 @@ function read(bytes: ArrayBuffer) {
 	) {
 		throw new UploadError("INVALID_MARKDOWN", "Markdown 为空、含非法字符或手动缩进。");
 	}
-	// With no extensions enabled the lexer only emits built-in block tokens.
-	return marked.lexer(text).filter((token) => token.type !== "space") as MarkedToken[];
+	return marked.lexer(text).filter((token): token is BlockToken => {
+		if (token.type === "space") {
+			return false;
+		}
+		if (token.type === "heading" || token.type === "paragraph" || token.type === "table") {
+			return true;
+		}
+		return unsupported(token);
+	});
 }
 
-function introduction(tokens: MarkedToken[], blocks: PaperBlock[]) {
+function introduction(tokens: Array<BlockToken>, blocks: Array<PaperBlock>) {
 	const first = tokens[0];
 	if (first?.type !== "paragraph") {
 		throw new UploadError("INVALID_ABSTRACT", "请在标题后填写“摘要：内容”。");
@@ -99,8 +108,9 @@ function introduction(tokens: MarkedToken[], blocks: PaperBlock[]) {
 	return adjacent ? 1 : 2;
 }
 
+const cell = ({ tokens }: Tokens.TableCell) => plain(tokens);
+
 function tableBlock(table: Tokens.Table, caption: string) {
-	const cell = ({ tokens }: Tokens.TableCell) => plain(tokens);
 	const header = table.header.map(cell);
 	const rows = table.rows.map((row) => row.map(cell));
 	// Without a blank separator GFM treats a following source as a padded table row.
@@ -122,9 +132,8 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 	if (!visible.test(title) || /[\p{Cc}\p{Default_Ignorable_Code_Point}]|\s{2}/u.test(title)) {
 		throw new UploadError("INVALID_TITLE", "论文标题须为可见文本，请去掉连续空格和隐藏字符。");
 	}
-	const blocks: PaperBlock[] = [];
+	const blocks: Array<PaperBlock> = [];
 	const paths = new Set<string>();
-	const body: string[] = [];
 	const number = chapterNumbers();
 	let level = 0;
 	let figures = 0;
@@ -201,11 +210,8 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		if (token.type === "table") {
 			throw new UploadError("INVALID_TABLE", "请在 GFM 表格前以独立段落填写“表：表名”。");
 		}
-		if (token.type !== "paragraph") {
-			unsupported(token);
-		}
 		const [image, ...rest] = token.tokens;
-		if (image?.type === "image") {
+		if (image?.type === "image" && typeof image.href === "string") {
 			const path = imagePath(image.href, directory);
 			const name = plain(image.tokens ?? []).trim();
 			if (!visible.test(name) || captionPrefix.test(name) || image.title || name.includes("\n")) {
@@ -254,15 +260,14 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 				"请检查正文空段、重复标签、图表标题或资料来源位置。",
 			);
 		}
-		body.push(text);
 		blocks.push({ kind: "body", text: text.replaceAll("\n", " ") });
 	}
 	if (blocks.at(-1)?.kind === "image" || blocks.at(-1)?.kind === "table") {
 		source("");
 	}
-	if (!body.length) {
+	if (!blocks.some((block) => block.kind === "body")) {
 		throw new UploadError("INVALID_MARKDOWN", "请在摘要和关键词之外提供可见的论文正文。");
 	}
-	checkCitations(body, entries);
+	checkCitations(blocks, entries);
 	return { title, paths, blocks };
 }

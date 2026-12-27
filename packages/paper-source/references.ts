@@ -1,4 +1,5 @@
 import { UploadError } from "./files";
+import type { PaperBlock } from "./markdown";
 
 const type = /\[(?:J|D|M|C|N|R|S|P|A|G|Z|DB|CP|EB|DS|CM)(?:\/(?:OL|CD|MT|DK))?\]/u;
 
@@ -18,12 +19,28 @@ export function checkReference(text: string, number: number) {
 	}
 }
 
-export function checkCitations(body: Array<string>, entries: number) {
+function* citationTexts(blocks: Array<PaperBlock>) {
+	for (const block of blocks) {
+		if (block.kind === "body" || block.kind === "source") {
+			yield block.text;
+		} else if (block.kind === "image" || block.kind === "table") {
+			yield block.caption;
+			if (block.kind === "table") {
+				yield* block.header;
+				for (const row of block.rows) {
+					yield* row;
+				}
+			}
+		}
+	}
+}
+
+export function checkCitations(blocks: Array<PaperBlock>, entries: number) {
 	if (!entries) {
 		throw new UploadError("INVALID_REFERENCE", "请在文末用 ## 参考文献 列出正文引用的文献。");
 	}
 	const cited = new Set<number>();
-	for (const text of body) {
+	for (const text of citationTexts(blocks)) {
 		for (const [citation] of text.matchAll(/[[［]\s*\d[\d,，、\s\-–]*[\]］]/gu)) {
 			if (!/^\[[1-9]\d*\]$/u.test(citation)) {
 				throw new UploadError("INVALID_CITATION", "请用 [1] 或 [1][2] 标注正文引用：" + citation);
