@@ -6,7 +6,13 @@ type PaperState = {
 	courseId: number;
 	submitted: boolean;
 	submittedAt: string | null;
-	paper: { version: string; title: string; fileName: string; uploadedAt: string } | null;
+	paper: {
+		version: string;
+		title: string;
+		fileName: string;
+		uploadedAt: string;
+		pdfReady: boolean;
+	} | null;
 };
 
 export async function loadPaperStates() {
@@ -25,7 +31,7 @@ function failure(status: number, message: string) {
 
 export async function paperRequest(
 	request: Request,
-	resource: 'paper' | 'submission' | 'requirements.zip',
+	resource: 'paper' | 'submission' | 'requirements.zip' | 'generate' | 'pdf',
 	id?: string
 ) {
 	const { method } = request;
@@ -38,6 +44,7 @@ export async function paperRequest(
 		return failure(400, '无效的课程编号。');
 
 	const path = resource === 'requirements.zip' ? '/requirements.zip' : `/courses/${id}/${resource}`;
+	const generation = resource === 'generate' || resource === 'pdf';
 	const headers = new Headers();
 	for (const name of ['Content-Type', 'X-Confirm-Paper']) {
 		const value = request.headers.get(name);
@@ -45,8 +52,9 @@ export async function paperRequest(
 	}
 	try {
 		// The local binding uses Node fetch, which requires duplex for streamed request bodies.
-		const init = { method, headers, body: request.body, duplex: 'half' as const };
-		const response = await env.PAPER_MANAGEMENT.fetch(base + path, init);
+		const response = generation
+			? await env.PAPER_GENERATION.fetch('https://paper-generation' + path, { method, headers })
+			: await env.PAPER_MANAGEMENT.fetch(base + path, { method, headers, body: request.body, duplex: 'half' });
 		const resultHeaders = new Headers({
 			'Cache-Control': 'private, no-store',
 			'X-Content-Type-Options': 'nosniff'
@@ -62,6 +70,8 @@ export async function paperRequest(
 		}
 		return new Response(response.body, { status: response.status, headers: resultHeaders });
 	} catch {
-		return failure(502, '无法连接论文管理服务，请刷新核对状态后重试。');
+		return failure(502, generation
+			? '无法连接论文生成服务，请刷新核对状态后重试。'
+			: '无法连接论文管理服务，请刷新核对状态后重试。');
 	}
 }
