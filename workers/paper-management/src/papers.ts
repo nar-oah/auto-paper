@@ -146,12 +146,16 @@ export async function uploadPaper(request: Request, env: Env, courseId: number) 
 		return conflict();
 	}
 	if (course.version !== null) {
-		await remove(
-			env.FILES,
-			retiredKeys(courseId, course),
-		);
+		await remove(env.FILES, retiredKeys(courseId, course));
 	}
-	return success({ courseId, title, fileName, version, uploadedAt: saved.uploadedAt, pdfReady: false });
+	return success({
+		courseId,
+		title,
+		fileName,
+		version,
+		uploadedAt: saved.uploadedAt,
+		pdfReady: false,
+	});
 }
 
 export async function deletePaper(request: Request, env: Env, courseId: number) {
@@ -169,10 +173,7 @@ export async function deletePaper(request: Request, env: Env, courseId: number) 
 	if (!deleted.meta.changes) {
 		return conflict();
 	}
-	await remove(
-		env.FILES,
-		retiredKeys(courseId, course),
-	);
+	await remove(env.FILES, retiredKeys(courseId, course));
 	return success({ courseId });
 }
 

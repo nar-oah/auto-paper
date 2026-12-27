@@ -14,7 +14,8 @@ export type PaperBlock =
 	| { kind: "table"; header: string[]; rows: string[][]; caption: string };
 
 const visible = /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}]/u;
-const badLabel = /^(?:【?(?:摘\s*要|关\s*键\s*[词字]|参\s*考\s*文\s*献)】?|(?:图表?|表)?(?:资料|数据)?来源)(?=[:：\s]|$)/mu;
+const badLabel =
+	/^(?:【?(?:摘\s*要|关\s*键\s*[词字]|参\s*考\s*文\s*献)】?|(?:图表?|表)?(?:资料|数据)?来源)(?=[:：\s]|$)/mu;
 const captionPrefix = /^(?:图|表)(?:\s*[:：]|\s*[\d一二三四五六七八九十]+|\s+|$)/u;
 
 function unsupported(token: Token): never {
@@ -52,7 +53,10 @@ function read(bytes: ArrayBuffer) {
 	} catch {
 		throw new UploadError("INVALID_MARKDOWN", "Markdown 必须使用 UTF-8 编码。");
 	}
-	if (!/^[\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]+$/u.test(text) || /^ +\S/mu.test(text)) {
+	if (
+		!/^[\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]+$/u.test(text) ||
+		/^ +\S/mu.test(text)
+	) {
 		throw new UploadError("INVALID_MARKDOWN", "Markdown 为空、含非法字符或手动缩进。");
 	}
 	// With no extensions enabled the lexer only emits built-in block tokens.
@@ -65,19 +69,33 @@ function introduction(tokens: MarkedToken[], blocks: PaperBlock[]) {
 		throw new UploadError("INVALID_ABSTRACT", "请在标题后填写“摘要：内容”。");
 	}
 	const [abstract, adjacent, duplicate] = plain(first.tokens).split(/\n(?=关键词：)/u);
-	if (!abstract.startsWith("摘要：") || !visible.test(abstract.slice(3)) || badLabel.test(abstract.slice(3))) {
+	if (
+		!abstract.startsWith("摘要：") ||
+		!visible.test(abstract.slice(3)) ||
+		badLabel.test(abstract.slice(3))
+	) {
 		throw new UploadError("INVALID_ABSTRACT", "请在标题后填写“摘要：内容”。");
 	}
 	const second = tokens[1];
 	const keywords = adjacent ?? (second?.type === "paragraph" ? plain(second.tokens) : "");
 	if (
-		duplicate !== undefined || !keywords.startsWith("关键词：") ||
+		duplicate !== undefined ||
+		!keywords.startsWith("关键词：") ||
 		/[、，,;\n]/u.test(keywords) ||
-		keywords.slice(4).split("；").some((word) => !visible.test(word))
+		keywords
+			.slice(4)
+			.split("；")
+			.some((word) => !visible.test(word))
 	) {
-		throw new UploadError("INVALID_KEYWORDS", "请在摘要后填写“关键词：词语；词语”，用中文分号分隔。");
+		throw new UploadError(
+			"INVALID_KEYWORDS",
+			"请在摘要后填写“关键词：词语；词语”，用中文分号分隔。",
+		);
 	}
-	blocks.push({ kind: "abstract", text: abstract.replaceAll("\n", " ") }, { kind: "keywords", text: keywords });
+	blocks.push(
+		{ kind: "abstract", text: abstract.replaceAll("\n", " ") },
+		{ kind: "keywords", text: keywords },
+	);
 	return adjacent ? 1 : 2;
 }
 
@@ -115,7 +133,11 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 	let entries = 0;
 
 	function source(text: string) {
-		if (!text.startsWith("资料来源：") || !visible.test(text.slice(5)) || badLabel.test(text.slice(5))) {
+		if (
+			!text.startsWith("资料来源：") ||
+			!visible.test(text.slice(5)) ||
+			badLabel.test(text.slice(5))
+		) {
 			throw new UploadError("INVALID_SOURCE", "请在对应图表下方填写独立的“资料来源：内容”。");
 		}
 		blocks.push({ kind: "source", text });
@@ -130,7 +152,10 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		}
 		if (references) {
 			if (token.type !== "paragraph") {
-				throw new UploadError("INVALID_REFERENCE", "参考文献应位于文末，条目使用 [1]、[2] 连续编号。");
+				throw new UploadError(
+					"INVALID_REFERENCE",
+					"参考文献应位于文末，条目使用 [1]、[2] 连续编号。",
+				);
 			}
 			for (const text of plain(token.tokens).split("\n")) {
 				checkReference(text, ++entries);
@@ -144,8 +169,16 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 			}
 			const text = plain(token.tokens).trim();
 			const depth = token.depth - 1;
-			if ((depth !== 1 && depth !== 2 && depth !== 3) || depth > level + 1 || !visible.test(text) || !token.raw.startsWith("##")) {
-				throw new UploadError("INVALID_HEADING", "章节须按 ##、###、#### 层级书写，不能跳级或留空。");
+			if (
+				(depth !== 1 && depth !== 2 && depth !== 3) ||
+				depth > level + 1 ||
+				!visible.test(text) ||
+				!token.raw.startsWith("##")
+			) {
+				throw new UploadError(
+					"INVALID_HEADING",
+					"章节须按 ##、###、#### 层级书写，不能跳级或留空。",
+				);
 			}
 			if (depth === 1 && text === "参考文献") {
 				references = true;
@@ -155,7 +188,10 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 					throw new UploadError("INVALID_HEADING", "请用 ## 结论 作为结论标题。");
 				}
 				if (badLabel.test(text)) {
-					throw new UploadError("INVALID_HEADING", "摘要和关键词使用段落，参考文献使用 ## 参考文献。");
+					throw new UploadError(
+						"INVALID_HEADING",
+						"摘要和关键词使用段落，参考文献使用 ## 参考文献。",
+					);
 				}
 				blocks.push({ kind: "heading", level: depth, text: number(depth, text) });
 				level = depth;
@@ -173,7 +209,10 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 			const path = imagePath(image.href, directory);
 			const name = plain(image.tokens ?? []).trim();
 			if (!visible.test(name) || captionPrefix.test(name) || image.title || name.includes("\n")) {
-				throw new UploadError("INVALID_FIGURE", "图片描述仅填写图名，请勿添加图号、前缀或额外标题。");
+				throw new UploadError(
+					"INVALID_FIGURE",
+					"图片描述仅填写图名，请勿添加图号、前缀或额外标题。",
+				);
 			}
 			paths.add(path);
 			if (paths.size > 20) {
@@ -190,8 +229,16 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		const next = tokens[i + 1];
 		if (text.startsWith("表：")) {
 			const name = text.slice(2).trim();
-			if (next?.type !== "table" || !visible.test(name) || captionPrefix.test(name) || text.includes("\n")) {
-				throw new UploadError("INVALID_TABLE", "请用独立的“表：表名”段落紧接 GFM 表格，不添加表号。");
+			if (
+				next?.type !== "table" ||
+				!visible.test(name) ||
+				captionPrefix.test(name) ||
+				text.includes("\n")
+			) {
+				throw new UploadError(
+					"INVALID_TABLE",
+					"请用独立的“表：表名”段落紧接 GFM 表格，不添加表号。",
+				);
 			}
 			const table = tableBlock(next, "表" + ++tables + " " + name);
 			blocks.push(table.block);
@@ -202,7 +249,10 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 			continue;
 		}
 		if (!visible.test(text) || badLabel.test(text) || /^(?:图|表)[:：]/mu.test(text)) {
-			throw new UploadError("INVALID_MARKDOWN", "请检查正文空段、重复标签、图表标题或资料来源位置。");
+			throw new UploadError(
+				"INVALID_MARKDOWN",
+				"请检查正文空段、重复标签、图表标题或资料来源位置。",
+			);
 		}
 		body.push(text);
 		blocks.push({ kind: "body", text: text.replaceAll("\n", " ") });

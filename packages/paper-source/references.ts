@@ -5,10 +5,16 @@ const type = /\[(?:J|D|M|C|N|R|S|P|A|G|Z|DB|CP|EB|DS|CM)(?:\/(?:OL|CD|MT|DK))?\]
 export function checkReference(text: string, number: number) {
 	const prefix = "[" + number + "]";
 	if (!text.startsWith(prefix) || /\[\d+\]/u.test(text.slice(prefix.length))) {
-		throw new UploadError("INVALID_REFERENCE", "参考文献须逐条连续编号，下一条应以 " + prefix + " 开头。");
+		throw new UploadError(
+			"INVALID_REFERENCE",
+			"参考文献须逐条连续编号，下一条应以 " + prefix + " 开头。",
+		);
 	}
 	if (!type.test(text) || !/[\p{L}\p{N}]/u.test(text.slice(prefix.length).replace(type, ""))) {
-		throw new UploadError("INVALID_REFERENCE", prefix + " 请填写文献信息及真实类型标识，如 [J]、[D] 或 [M]。");
+		throw new UploadError(
+			"INVALID_REFERENCE",
+			prefix + " 请填写文献信息及真实类型标识，如 [J]、[D] 或 [M]。",
+		);
 	}
 }
 

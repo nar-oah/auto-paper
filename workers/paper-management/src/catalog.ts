@@ -33,11 +33,13 @@ export async function listPapers(db: D1Database, files: R2Bucket) {
 	const uploaded = courses.filter((course) => course.paper);
 	// Limit simultaneous R2 requests and keep source downloads available if a HEAD fails.
 	for (let i = 0; i < uploaded.length; i += 6) {
-		await Promise.all(uploaded.slice(i, i + 6).map(async ({courseId, paper}) => {
-			if (paper) {
-				paper.pdfReady = !!(await files.head(pdfKey(courseId, paper.version)).catch(() => null));
-			}
-		}));
+		await Promise.all(
+			uploaded.slice(i, i + 6).map(async ({ courseId, paper }) => {
+				if (paper) {
+					paper.pdfReady = !!(await files.head(pdfKey(courseId, paper.version)).catch(() => null));
+				}
+			}),
+		);
 	}
 	return success(courses);
 }

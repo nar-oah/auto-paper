@@ -26,13 +26,18 @@ function manuscript(body: string, title = "标题") {
 	].join("\n\n");
 }
 
-const source = "\uFEFF" + manuscript([
-	"正文[1]。",
-	"![模型](./" + path + ")",
-	"资料来源：整理。",
-	"![复用](" + encodeURI(path) + ")",
-	"资料来源：整理。",
-].join("\n\n"), "管理 &amp; 实践").replaceAll("\n","\r\n");
+const source =
+	"\uFEFF" +
+	manuscript(
+		[
+			"正文[1]。",
+			"![模型](./" + path + ")",
+			"资料来源：整理。",
+			"![复用](" + encodeURI(path) + ")",
+			"资料来源：整理。",
+		].join("\n\n"),
+		"管理 &amp; 实践",
+	).replaceAll("\n", "\r\n");
 
 beforeEach(async () => {
 	await seedCourse();
@@ -271,7 +276,7 @@ it("rejects invalid paper structure with a specific error before storing any obj
 		["&#8203;", "INVALID_MARKDOWN"],
 		["\u200B\u200D", "INVALID_MARKDOWN"],
 		["## 小标题", "INVALID_MARKDOWN"],
-		["正文[1]。\n\n### （一）手动编号","INVALID_HEADING"],
+		["正文[1]。\n\n### （一）手动编号", "INVALID_HEADING"],
 		["正文[1]。\n\n![模型](./" + path + ")", "INVALID_SOURCE"],
 		["正文[1]。\n\n|列|\n|---|\n|值|", "INVALID_TABLE"],
 		["正文[1]。\n\n> 引用", "UNSUPPORTED_MARKDOWN"],
@@ -317,12 +322,19 @@ it("rejects metadata names that collide with the manifest or disappear during im
 	]) {
 		expect((await exports.default.fetch(request(form("# 题\n\n正文", [], name)))).status).toBe(400);
 	}
-	const hidden = form(manuscript("正文[1]。\n\n![模型](./管理学原理/._图.png)\n\n资料来源：整理。"), [new File([png], "._图.png")]);
+	const hidden = form(
+		manuscript("正文[1]。\n\n![模型](./管理学原理/._图.png)\n\n资料来源：整理。"),
+		[new File([png], "._图.png")],
+	);
 	expect((await exports.default.fetch(request(hidden))).status).toBe(400);
 });
 
 const image = (file: File) =>
-	request(form(manuscript("正文[1]。\n\n![模型](./管理学原理/" + file.name + ")\n\n资料来源：整理。"), [file]));
+	request(
+		form(manuscript("正文[1]。\n\n![模型](./管理学原理/" + file.name + ")\n\n资料来源：整理。"), [
+			file,
+		]),
+	);
 
 it("rejects truncated images, zero dimensions and empty image data, and accepts a complete JPEG", async () => {
 	// A 1 × 1 monochrome JPEG with a single scan.
