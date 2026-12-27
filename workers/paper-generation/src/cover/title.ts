@@ -24,6 +24,7 @@ export function layoutCoverTitle() {
 	}
 
 	// Balance both lines, preferring intact words and paired punctuation when possible.
+	const words = new Intl.Segmenter("zh-CN", { granularity: "word" }).segment(title);
 	let split = 0;
 	let bestScore = Infinity;
 	for (const { index } of new Intl.Segmenter("zh-CN").segment(title)) {
@@ -40,7 +41,7 @@ export function layoutCoverTitle() {
 		if (right > width) {
 			continue;
 		}
-		const breaksWord = /[a-z0-9'’-]$/i.test(before) && /^[a-z0-9'’-]/i.test(after);
+		const breaksWord = words.containing(index)?.index !== index || (/[a-z0-9'’-]$/i.test(before) && /^[a-z0-9'’-]/i.test(after));
 		const breaksPunctuation =
 			/[\p{Ps}\p{Pi}—]\s*$/u.test(before) || /^[\p{Pe}\p{Pf}，。！？、：；…,.!?:;%％]/u.test(after);
 		const score = Math.abs(left - right) + (breaksWord || breaksPunctuation ? width : 0);
@@ -50,6 +51,7 @@ export function layoutCoverTitle() {
 		}
 	}
 	if (!split) {
+		text.textContent = title;
 		return "PAPER_TITLE_TOO_LONG";
 	}
 
