@@ -110,6 +110,7 @@ ${rows}
 [1] Knuth D E. The TeXbook[M]. Addison-Wesley, 1984.`;
 	const paper = parseMarkdown(new TextEncoder().encode(text).buffer, "示例");
 	const html = renderHtml("国际金融", paper, new Date("2026-12-01"));
+	console.log(html.slice(0,620), fonts);
 	// Local and Cloudflare Puppeteer use separate nominal CDP classes.
 	return printPaper(page as unknown as RemotePage, html);
 }
