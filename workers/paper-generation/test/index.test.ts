@@ -47,10 +47,10 @@ async function seed(markdown = source, assets = {}) {
 
 function request(action: "generate" | "pdf", version = "v1", files = env.FILES) {
 	return worker.fetch(
-		new Request<unknown, IncomingRequestCfProperties>(base + action, {
+		new Request(base + action, {
 			method: action === "generate" ? "POST" : "GET",
 			headers: { "X-Confirm-Paper": version },
-		}),
+		}) as Request<unknown, IncomingRequestCfProperties>,
 		{ ...env, FILES: files },
 		createExecutionContext(),
 	);

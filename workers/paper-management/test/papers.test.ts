@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { strFromU8, unzipSync } from "fflate";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { listPapers } from "../src/catalog";
 import { uploadPaper } from "../src/papers";
 import { seedCourse } from "./fixtures";
 
@@ -390,4 +391,12 @@ it("recovers a committed replacement if D1 loses the acknowledgement", async () 
 	expect(await response.json()).toMatchObject({ data: { title: "新论文", version: latest } });
 	expect(await keys()).toEqual([`papers/1/${latest}/${fileName}`]);
 	expect((await exports.default.fetch(url)).status).toBe(200);
+});
+
+it("keeps paper metadata available if a PDF status lookup fails", async () => {
+	const version = await create();
+	const head = vi.fn().mockRejectedValueOnce(new Error("unavailable"));
+	const response = await listPapers(env.DB, Object.assign({}, env.FILES, { head }));
+	expect(head).toHaveBeenCalledWith(`papers/1/${version}/paper.pdf`);
+	expect(await response.json()).toMatchObject({ data: [{ paper: { version, pdfReady: false } }] });
 });

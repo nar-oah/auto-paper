@@ -133,9 +133,12 @@ it.each([
 	"表：不含表格",
 	"表：表3 标题\n\n" + table + "\n\n" + source,
 	"表：标题\n\n" + table.replace("甲", "<b>甲</b>") + "\n\n" + source,
+	"表：标题\n\n" + table + "额外列 |\n\n" + source,
 	"表：标题\n\n" + table + "\n\n来源：整理。",
 	image.replace("样本", "图1 样本") + "\n\n" + source,
 	image.replace("样本", "") + "\n\n" + source,
+	image.replace("样本", "图题：名称") + "\n\n" + source,
+	image.replace("样本", "图１ 样本") + "\n\n" + source,
 	image.replace("./课程/", "https://example.com/") + "\n\n" + source,
 	image + "\n\n数据来源：样本。",
 	image + "\n\n资料来源：",
@@ -143,5 +146,19 @@ it.each([
 ])("rejects unsupported structure %#", (block) => {
 	expect(() => parse(paper("正文[1]。\n\n" + block))).toThrow(
 		expect.objectContaining({ status: 400 }),
+	);
+});
+
+it("validates citations in figure sources and retains escaped table cell separators", () => {
+	const text = paper(
+		["结果。", image, "资料来源：见[1]。", "表：数据", table.replace("甲", "甲\\|乙"), source].join(
+			"\n\n",
+		),
+	);
+	expect(parse(text).blocks).toContainEqual(
+		expect.objectContaining({ kind: "table", rows: [["甲|乙", "3"]] }),
+	);
+	expect(() => parse(text.replace("见[1]", "见[2]"))).toThrow(
+		expect.objectContaining({ code: "INVALID_CITATION" }),
 	);
 });

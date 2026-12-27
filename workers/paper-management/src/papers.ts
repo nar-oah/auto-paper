@@ -1,9 +1,9 @@
 import { currentCatalog } from "@auto-paper/analysis-schedule/current";
-import { pdfKey } from "@auto-paper/paper-source";
+import { pdfKey, UploadError } from "@auto-paper/paper-source";
 import { z } from "zod";
 import { archive } from "./archive";
 import { failure, success } from "./http";
-import { readUpload, UploadError } from "./validation";
+import { readUpload } from "./validation";
 
 type Paper = {
 	title: string;

@@ -1,8 +1,6 @@
 import { parseMarkdown, safeName, UploadError } from "@auto-paper/paper-source";
 import { imageDimensions } from "@auto-paper/paper-source/images";
 
-export { UploadError };
-
 const mib = 1024 * 1024;
 const maxRequest = 17 * mib;
 

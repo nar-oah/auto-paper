@@ -2,7 +2,9 @@ import type { CDPSession, Page } from "@cloudflare/puppeteer";
 import { layoutCoverTitle } from "./cover";
 import { GenerationError } from "./error";
 
-type PrintPage = Pick<Page, "evaluate" | "emulateMediaType" | "setContent" | "pdf"> & {
+type PrintPage = Pick<Page, "emulateMediaType" | "setContent" | "pdf"> & {
+	evaluate<T>(callback: () => T): Promise<Awaited<T>>;
+	evaluate<T>(callback: (faces: typeof fonts) => T, faces: typeof fonts): Promise<Awaited<T>>;
 	createCDPSession(): Promise<Pick<CDPSession, "send" | "detach">>;
 };
 

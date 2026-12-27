@@ -18,7 +18,7 @@ type BlockToken = Tokens.Heading | Tokens.Paragraph | Tokens.Table;
 const visible = /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}]/u;
 const badLabel =
 	/^(?:【?(?:摘\s*要|关\s*键\s*[词字]|参\s*考\s*文\s*献)】?|(?:图表?|表)?(?:资料|数据)?来源)(?=[:：\s]|$)/mu;
-const captionPrefix = /^(?:图|表)(?:\s*[:：]|\s*[\d一二三四五六七八九十]+|\s+|$)/u;
+const captionPrefix = /^[图表](?:[题名]?\s*[:：]|\s*[\d一二三四五六七八九十]+|\s+|$)/u;
 
 function unsupported(token: Token): never {
 	throw new UploadError(
@@ -113,10 +113,22 @@ const cell = ({ tokens }: Tokens.TableCell) => plain(tokens);
 function tableBlock(table: Tokens.Table, caption: string) {
 	const header = table.header.map(cell);
 	const rows = table.rows.map((row) => row.map(cell));
+	const lines = table.raw.trimEnd().split("\n").slice(2);
+	// GFM silently drops excess cells. Reject rows that would lose data or bypass validation.
+	for (const line of lines) {
+		const cells = line
+			.trim()
+			.replaceAll(/\\./gu, "")
+			.replace(/^\||\|$/gu, "")
+			.split("|");
+		if (cells.length > header.length) {
+			throw new UploadError("INVALID_TABLE", "表格数据列多于表头，请检查分隔符及竖线转义。");
+		}
+	}
 	// Without a blank separator GFM treats a following source as a padded table row.
-	const source = table.raw.trimEnd().split("\n").at(-1)?.startsWith("资料来源：")
-		? rows.pop()?.[0]
-		: undefined;
+	const last = lines.at(-1);
+	const source =
+		last?.startsWith("资料来源：") && !last.includes("|") ? rows.pop()?.[0] : undefined;
 	if (!rows.length || !header.some((text) => visible.test(text))) {
 		throw new UploadError("INVALID_TABLE", "GFM 表格必须有表头和数据行。");
 	}
@@ -214,7 +226,12 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 		if (image?.type === "image" && typeof image.href === "string") {
 			const path = imagePath(image.href, directory);
 			const name = plain(image.tokens ?? []).trim();
-			if (!visible.test(name) || captionPrefix.test(name) || image.title || name.includes("\n")) {
+			if (
+				!visible.test(name) ||
+				captionPrefix.test(name.normalize("NFKC")) ||
+				image.title ||
+				name.includes("\n")
+			) {
 				throw new UploadError(
 					"INVALID_FIGURE",
 					"图片描述仅填写图名，请勿添加图号、前缀或额外标题。",
@@ -238,7 +255,7 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 			if (
 				next?.type !== "table" ||
 				!visible.test(name) ||
-				captionPrefix.test(name) ||
+				captionPrefix.test(name.normalize("NFKC")) ||
 				text.includes("\n")
 			) {
 				throw new UploadError(
