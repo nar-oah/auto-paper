@@ -79,6 +79,15 @@ export async function handlePaper(
 		return latest?.version === paper.version && latest.courseName === paper.courseName;
 	};
 	let published = false;
+	async function checkVersion() {
+		// A concurrent upload can retire the source during a read, print or R2 write.
+		if (!(await isCurrent())) {
+			if (published) {
+				await env.FILES.delete(key).catch(() => undefined);
+			}
+			throw conflict();
+		}
+	}
 	try {
 		if (request.method === "GET") {
 			const pdf = await env.FILES.get(key);
@@ -113,12 +122,6 @@ export async function handlePaper(
 			{ headers: { "Cache-Control": "no-store" } },
 		);
 	} finally {
-		// A concurrent upload can retire the source during a read, print or R2 write.
-		if (!(await isCurrent())) {
-			if (published) {
-				await env.FILES.delete(key).catch(() => undefined);
-			}
-			throw conflict();
-		}
+		await checkVersion();
 	}
 }

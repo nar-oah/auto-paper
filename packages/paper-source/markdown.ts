@@ -184,7 +184,7 @@ export function parseMarkdown(bytes: ArrayBuffer, directory: string) {
 				references = true;
 				blocks.push({ kind: "references", text });
 			} else {
-				if (text === "结论") {
+				if (depth !== 1 && text === "结论") {
 					throw new UploadError("INVALID_HEADING", "请用 ## 结论 作为结论标题。");
 				}
 				if (badLabel.test(text)) {

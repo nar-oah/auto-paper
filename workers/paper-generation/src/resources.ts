@@ -8,11 +8,13 @@ const fontTypes = new Map([
 	["fonts/timesbd.ttf", "font/ttf"],
 ]);
 
+const missing = () => new Response(null, { status: 404 });
+
 // This capability is scoped to the images of a single validated paper version.
 export class PaperResources extends WorkerEntrypoint<Env, { images: Array<string> }> {
 	override async fetch(request: Request) {
 		const url = new URL(request.url);
-		const missing = () => new Response(null, { status: 404 });
+
 		if (request.method !== "GET" || url.origin !== "http://paper.internal" || url.search) {
 			return missing();
 		}
