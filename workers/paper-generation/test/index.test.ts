@@ -2,7 +2,7 @@ import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { GenerationError } from "../src/error";
-import worker from "../src/index";
+import { handlePaper } from "../src/paper";
 
 const base = "https://paper-generation/courses/1/";
 const prefix = "papers/1/v1/";
@@ -45,15 +45,14 @@ async function seed(markdown = source, assets = {}) {
 	await env.FILES.put(sourceKey, markdown);
 }
 
-function request(action: "generate" | "pdf", version = "v1", files = env.FILES) {
-	return worker.fetch(
-		new Request(base + action, {
-			method: action === "generate" ? "POST" : "GET",
-			headers: { "X-Confirm-Paper": version },
-		}) as Request<unknown, IncomingRequestCfProperties>,
-		{ ...env, FILES: files },
-		createExecutionContext(),
-	);
+function request(action: "generate" | "pdf", version = "v1", files?: R2Bucket) {
+	const req = new Request(base + action, {
+		method: action === "generate" ? "POST" : "GET",
+		headers: { "X-Confirm-Paper": version },
+	});
+	return files
+		? handlePaper(req, { ...env, FILES: files }, createExecutionContext(), 1)
+		: exports.default.fetch(req);
 }
 
 async function failure(response: Response, status: number, code: string) {
@@ -184,7 +183,10 @@ it("removes only the retired output if a replacement races the final R2 write", 
 			return saved;
 		},
 	});
-	await failure(await request("generate", "v1", files), 409, "PAPER_CONFLICT");
+	await expect(request("generate", "v1", files)).rejects.toMatchObject({
+		status: 409,
+		code: "PAPER_CONFLICT",
+	});
 	expect(await env.FILES.head(pdfKey)).toBeNull();
 	expect(await env.FILES.head(next)).not.toBeNull();
 });
@@ -199,7 +201,10 @@ it("does not stream a PDF when the source changes during the R2 read", async () 
 			return pdf;
 		},
 	});
-	await failure(await request("pdf", "v1", files), 409, "PAPER_CONFLICT");
+	await expect(request("pdf", "v1", files)).rejects.toMatchObject({
+		status: 409,
+		code: "PAPER_CONFLICT",
+	});
 });
 
 it("preserves the last good PDF on browser and storage errors and redacts unexpected errors", async () => {

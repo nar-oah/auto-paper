@@ -151,9 +151,14 @@ it.each([
 
 it("validates citations in figure sources and retains escaped table cell separators", () => {
 	const text = paper(
-		["结果。", image, "资料来源：见[1]。", "表：数据", table.replace("甲", "甲\\|乙"), source].join(
-			"\n\n",
-		),
+		[
+			"结果。",
+			image,
+			"资料来源：见[1]。",
+			"表：数据",
+			table.replace("甲", String.raw`甲\|乙`),
+			source,
+		].join("\n\n"),
 	);
 	expect(parse(text).blocks).toContainEqual(
 		expect.objectContaining({ kind: "table", rows: [["甲|乙", "3"]] }),
