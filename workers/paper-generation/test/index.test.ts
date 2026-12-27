@@ -108,7 +108,7 @@ it("regenerates one PDF from the current Markdown, publishes its version and str
 			(c) => c.charCodeAt(0),
 		),
 	);
-	const imageStatuses: number[] = [];
+	const imageStatuses: Array<number> = [];
 	render.mockImplementationOnce(async (_, resources) => {
 		for (const index of [0, 1]) {
 			const response = await resources.fetch("http://paper.internal/images/" + index);
