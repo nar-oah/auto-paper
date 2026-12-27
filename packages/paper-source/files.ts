@@ -46,3 +46,6 @@ export function imagePath(href: string, directory: string) {
 	return path;
 }
 
+export function pdfKey(courseId: number, version: string) {
+	return `papers/${courseId}/${version}/paper.pdf`;
+}
