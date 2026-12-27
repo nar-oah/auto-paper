@@ -105,6 +105,7 @@ it("limits all operations to the latest published catalog and exposes only curre
 					title: "最终题目",
 					fileName: "历史.md",
 					version: "v2",
+					pdfReady: false,
 					uploadedAt: expect.any(String),
 				},
 			},

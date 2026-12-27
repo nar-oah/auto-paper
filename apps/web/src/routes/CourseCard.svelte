@@ -31,7 +31,9 @@
 
 	let generating = $state(false);
 	let generated = $state<string>();
-	let pdfReady = $derived(course.paper && (course.paper.pdfReady || generated === course.paper.version));
+	let pdfReady = $derived(
+		course.paper && (course.paper.pdfReady || generated === course.paper.version)
+	);
 
 	async function generate() {
 		const version = course.paper?.version;
