@@ -1,0 +1,150 @@
+@font-face {
+	font-family: "SimSun";
+	src: url("http://paper.internal/fonts/simsun.ttc");
+	font-weight: 400;
+}
+@font-face {
+	font-family: "SimHei";
+	src: url("http://paper.internal/fonts/simhei.ttf");
+	font-weight: 400;
+}
+@font-face {
+	font-family: "Times New Roman";
+	src: url("http://paper.internal/fonts/times.ttf");
+	font-weight: 400;
+	unicode-range: U+0000-024F;
+}
+@font-face {
+	font-family: "Times New Roman";
+	src: url("http://paper.internal/fonts/timesbd.ttf");
+	font-weight: 700;
+	unicode-range: U+0000-024F;
+}
+
+@page {
+	size: A4 portrait;
+	margin: 25mm 20mm 20mm 25mm;
+
+	@bottom-center {
+		content: counter(page);
+		font: 10.5pt "Times New Roman";
+		text-align: center;
+	}
+}
+
+@page :first {
+	counter-reset: page 0;
+
+	@bottom-center {
+		content: none;
+	}
+}
+
+body {
+	margin: 0;
+	color: black;
+	font:
+		400 12pt/1.5 "Times New Roman",
+		"SimSun";
+}
+
+main {
+	width: 165mm;
+	text-align: justify;
+	overflow-wrap: anywhere;
+}
+
+main :is(h1, h2, h3, h4, p, figure) {
+	margin: 0;
+	font-size: inherit;
+}
+
+main h1 {
+	font-family: "Times New Roman", "SimHei";
+	font-size: 14pt;
+	font-weight: 400;
+	text-align: center;
+}
+
+main :is(h1, h2, h3, h4, caption, thead) {
+	break-after: avoid;
+}
+
+main :is(h2, h3, h4) {
+	text-align: left;
+	text-indent: 2em;
+}
+
+main :is(h2, h3) {
+	font-weight: 700;
+}
+
+main h4 {
+	font-weight: 400;
+}
+
+main p {
+	text-indent: 2em;
+}
+
+main .reference,
+main .source {
+	text-align: left;
+	text-indent: 0;
+}
+
+main .source {
+	font-size: 10.5pt;
+	break-before: avoid;
+}
+
+main figure,
+main tr {
+	break-inside: avoid;
+}
+
+main figure img {
+	display: block;
+	margin: 0 auto;
+	width: auto;
+	height: auto;
+	max-width: 100%;
+	max-height: 225mm;
+	object-fit: contain;
+}
+
+main :is(figcaption, caption) {
+	font-size: 10.5pt;
+	font-weight: 400;
+	text-align: center;
+}
+
+main figcaption {
+	break-before: avoid;
+}
+
+main table {
+	table-layout: auto;
+	width: 100%;
+	border-collapse: collapse;
+	border-block: 1.5pt solid;
+	font: inherit;
+	text-align: left;
+}
+
+main thead {
+	display: table-header-group;
+	border-bottom: 0.75pt solid;
+}
+
+main :is(th, td) {
+	font-weight: 400;
+	padding: 0 0.4em;
+	overflow-wrap: anywhere;
+	vertical-align: middle;
+}
+
+.font-probe {
+	position: absolute;
+	opacity: 0;
+}

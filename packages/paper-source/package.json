@@ -1,0 +1,13 @@
+{
+	"name": "@auto-paper/paper-source",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./markdown.ts",
+		"./images": "./images.ts"
+	},
+	"dependencies": {
+		"entities": "^9.0.0",
+		"marked": "^18.4.4"
+	}
+}

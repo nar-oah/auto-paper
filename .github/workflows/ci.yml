@@ -25,4 +25,11 @@ jobs:
       - run: pnpm check
       - run: pnpm db:migrate:local
       - run: pnpm test
+      - name: Reject missing private fonts in Chromium
+        run: CHROMIUM_PATH="$(command -v google-chrome)" pnpm verify:pdf -t 'rejects missing fonts'
       - run: pnpm build
+      - name: Verify PDF Worker bindings and private font isolation
+        run: |
+          worker=workers/paper-generation/.cloudflare/output/v1/workers/default
+          jq -e '.name == "auto-paper-paper-generation" and .env.BROWSER.type == "browser" and .workersDev == false and .previewUrls == false' "$worker/worker.config.json"
+          test -z "$(find workers/paper-generation/src "$worker/bundle" -type f \( -iname '*.ttc' -o -iname '*.ttf' \))"

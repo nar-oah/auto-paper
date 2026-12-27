@@ -7,7 +7,7 @@ export default defineConfig({
 		host: "127.0.0.1",
 		port: 8792,
 		strictPort: true,
-		allowedHosts: ["cover-generation"],
+		allowedHosts: ["paper-generation"],
 	},
 	plugins: [
 		cloudflare({

@@ -1,10 +1,10 @@
 {
 	"compilerOptions": {
 		"target": "es2024",
-		"lib": ["es2024"],
+		"lib": ["es2024", "dom", "dom.iterable"],
 		"module": "preserve",
 		"moduleResolution": "bundler",
-		"types": ["@cloudflare/vitest-plugin/types"],
+		"types": ["@cloudflare/vitest-plugin/types", "vite/client"],
 		"strict": true,
 		"noEmit": true,
 		"allowImportingTsExtensions": true,
@@ -18,6 +18,8 @@
 		"cloudflare.config.ts",
 		"vite.config.ts",
 		"vitest.config.ts",
-		".cloudflare/types"
+		".cloudflare/types",
+		"vitest.chromium.config.ts",
+		"verify"
 	]
 }

@@ -15,6 +15,9 @@ export default {
 			PAPER_MANAGEMENT: bindings.worker({
 				worker: 'auto-paper-paper-management'
 			}),
+			PAPER_GENERATION: bindings.worker({
+				worker: 'auto-paper-paper-generation'
+			}),
 			REQUIREMENT_ANALYSIS: bindings.worker({
 				worker: 'auto-paper-requirement-analysis'
 			})

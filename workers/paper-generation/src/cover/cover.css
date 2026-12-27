@@ -1,0 +1,96 @@
+/* Original fixed grid in points (20 twips per pt), centered inside the A4 margins. */
+.cover {
+	width: 456.75pt;
+	margin: 0 auto;
+	break-after: page;
+	text-align: center;
+	text-indent: 0;
+}
+
+.cover-logo {
+	box-sizing: border-box;
+	display: flex;
+	align-items: end;
+	justify-content: center;
+	height: 139.25pt;
+	padding-bottom: 3pt;
+}
+
+.cover-logo img {
+	width: 324.1pt;
+	height: 45.05pt;
+}
+
+.cover-heading {
+	box-sizing: border-box;
+	height: 149pt;
+	padding-top: 2.8pt;
+	font-size: 28pt;
+	font-weight: bold;
+	line-height: 40.55pt;
+}
+
+.cover-course {
+	padding-inline: 5.4pt;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
+}
+
+.cover-term {
+	font-size: 16pt;
+	font-weight: normal;
+	line-height: 23.05pt;
+	text-decoration: underline;
+	text-decoration-skip-ink: none;
+	text-underline-offset: 2pt;
+}
+
+.cover-title {
+	box-sizing: border-box;
+	display: grid;
+	grid-template-columns: 39.65pt 256.2pt;
+	height: 145.5pt;
+	padding: 19.1pt 0 0 95.6pt;
+	font-size: 16pt;
+	font-weight: bold;
+	line-height: 26.5pt;
+	text-align: left;
+}
+
+.cover-title-line {
+	text-align: center;
+	white-space: pre;
+	border-bottom: 0.75pt solid;
+}
+
+.cover-title-line + .cover-title-line {
+	margin-top: 4.75pt;
+}
+
+.cover-details {
+	display: grid;
+	grid-template-columns: 139.7pt 184.3pt;
+	grid-auto-rows: 32pt;
+	margin: 0 0 0 67.45pt;
+	font-size: 15pt;
+	line-height: 25.1pt;
+}
+
+.cover-details dt {
+	display: flex;
+}
+
+.cover-details dt span {
+	width: 105pt;
+	text-align-last: justify;
+}
+
+.cover-details dd {
+	margin: 0;
+	border-bottom: 0.5pt solid;
+}
+
+.cover-details dd:first-of-type {
+	line-height: 25.55pt;
+	letter-spacing: 1pt;
+}

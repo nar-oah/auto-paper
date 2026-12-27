@@ -3,26 +3,41 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import type { PageServerLoadEvent } from './$types';
 import { load } from './+page.server';
 import Page from './+page.svelte';
-import { deletePaper, download, toggleSubmission, uploadPapers } from './paper';
+import {
+	deletePaper,
+	download,
+	downloadPdf,
+	generatePdf,
+	toggleSubmission,
+	uploadPapers
+} from './paper';
 import { paperRequest } from './paper.server';
 
-const { sync, analysis, papers } = vi.hoisted(() => {
+const { sync, analysis, papers, generation } = vi.hoisted(() => {
 	const sync = vi.fn<typeof fetch>();
 	const analysis = vi.fn<typeof fetch>();
 	const papers = vi.fn<typeof fetch>();
+	const generation = vi.fn<typeof fetch>();
 	vi.stubGlobal('__sveltekit_cloudflare_platform', {
 		env: {
 			COURSE_SYNC: { fetch: sync },
 			REQUIREMENT_ANALYSIS: { fetch: analysis },
-			PAPER_MANAGEMENT: { fetch: papers }
+			PAPER_MANAGEMENT: { fetch: papers },
+			PAPER_GENERATION: { fetch: generation }
 		}
 	});
-	return { sync, analysis, papers };
+	return { sync, analysis, papers, generation };
 });
 const browser = vi.fn<typeof fetch>();
 const confirm = vi.fn<(message: string) => boolean>();
 const time = '2026-10-25 00:00:00';
-const paper = { version: 'old', title: '管理研究', fileName: '管理学.md', uploadedAt: time };
+const paper = {
+	version: 'old',
+	title: '管理研究',
+	fileName: '管理学.md',
+	uploadedAt: time,
+	pdfReady: false
+};
 
 function ok(data: unknown) {
 	return Response.json({ ok: true, data });
@@ -73,6 +88,9 @@ it('groups by submission first, with independent paper controls and server-side 
 	expect(body).toMatch(/待编写.*经济学.*待提交.*管理研究.*已提交.*文学/s);
 	expect(body.match(/type="checkbox"/g)).toHaveLength(4);
 	expect(body.match(/type="checkbox"[^>]*checked/g)).toHaveLength(1);
+	expect(body.match(/生成 PDF/g)).toHaveLength(1);
+	expect(body).not.toContain('重新生成 PDF');
+	expect(body).not.toContain('下载 PDF');
 	for (const text of [
 		'下载全部需求',
 		'批量上传论文',
@@ -83,6 +101,109 @@ it('groups by submission first, with independent paper controls and server-side 
 		'2026/10/25 08:00'
 	])
 		expect(body).toContain(text);
+});
+
+it('shows regeneration and download only for the version with a PDF, without starting a browser on load', async () => {
+	papers.mockResolvedValueOnce(
+		ok([{ courseId: 2, submitted: true, paper: { ...paper, pdfReady: true } }])
+	);
+	const { body } = await page();
+	expect(body).toContain('重新生成 PDF');
+	expect(body).toContain('下载 PDF');
+	expect(generation).not.toHaveBeenCalled();
+});
+
+it('pins generation and download to the displayed version and reports errors without retrying', async () => {
+	const { courses } = await page();
+	browser
+		.mockResolvedValueOnce(ok({ courseId: 2, version: 'old' }))
+		.mockResolvedValueOnce(
+			Response.json({ ok: false, error: { message: '标题超过两行。' } }, { status: 422 })
+		)
+		.mockResolvedValueOnce(
+			Response.json({ ok: false, error: { message: '论文版本已变化。' } }, { status: 409 })
+		)
+		.mockResolvedValueOnce(new Response('private', { headers: { 'Content-Type': 'text/html' } }));
+	await generatePdf(courses[1]);
+	await expect(generatePdf(courses[1])).rejects.toThrow('标题超过两行。');
+	await expect(downloadPdf(courses[1])).rejects.toThrow('论文版本已变化。');
+	await expect(downloadPdf(courses[1])).rejects.toThrow('无法下载 PDF');
+	await expect(generatePdf(courses[2])).rejects.toThrow('请先上传论文');
+	const headers = { 'X-Confirm-Paper': 'old' };
+	expect(browser.mock.calls).toEqual([
+		['/courses/2/generate', { method: 'POST', headers }],
+		['/courses/2/generate', { method: 'POST', headers }],
+		['/courses/2/pdf', { headers }],
+		['/courses/2/pdf', { headers }]
+	]);
+});
+
+it('downloads the generated document with a PDF filename and releases the URL', async () => {
+	const { courses } = await page();
+	const link = { click: vi.fn(), download: '', href: '' };
+	vi.stubGlobal('document', { createElement: () => link });
+	vi.useFakeTimers();
+	try {
+		browser.mockResolvedValueOnce(
+			new Response('%PDF-test', { headers: { 'Content-Type': 'application/pdf' } })
+		);
+		await downloadPdf(courses[1]);
+		expect(link.click).toHaveBeenCalledOnce();
+		expect(link.download).toBe('paper-2.pdf');
+		expect(link.href).toMatch(/^blob:/);
+		const revoke = vi.spyOn(URL, 'revokeObjectURL');
+		vi.runAllTimers();
+		expect(revoke).toHaveBeenCalledWith(link.href);
+	} finally {
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+		vi.stubGlobal('document', undefined);
+	}
+});
+
+it('isolates PDF requests on the generation binding and forwards only the confirmed version', async () => {
+	const request = new Request('https://web/courses/2/generate?override=1', {
+		method: 'POST',
+		headers: { Origin: 'https://web', Cookie: 'secret', 'X-Confirm-Paper': 'old' },
+		body: 'ignore'
+	});
+	expect(
+		(await paperRequest(new Request('https://web', { method: 'POST' }), 'generate', '2')).status
+	).toBe(403);
+	expect((await paperRequest(request, 'generate', '1/../2')).status).toBe(400);
+	expect(generation).not.toHaveBeenCalled();
+	generation
+		.mockResolvedValueOnce(ok({ courseId: 2, version: 'old' }))
+		.mockResolvedValueOnce(
+			new Response('%PDF-test', {
+				headers: {
+					'Content-Type': 'application/pdf',
+					'Content-Disposition': 'attachment; filename="paper-2.pdf"',
+					'Set-Cookie': 'secret'
+				}
+			})
+		)
+		.mockRejectedValueOnce(new Error('private'));
+	expect((await paperRequest(request, 'generate', '2')).ok).toBe(true);
+	const get = new Request('https://web/courses/2/pdf', { headers: { 'X-Confirm-Paper': 'old' } });
+	const response = await paperRequest(get, 'pdf', '2');
+	expect(generation.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+		['https://paper-generation/courses/2/generate', 'POST'],
+		['https://paper-generation/courses/2/pdf', 'GET']
+	]);
+	for (const [, init] of generation.mock.calls) {
+		expect([...new Headers(init?.headers).entries()]).toEqual([['x-confirm-paper', 'old']]);
+		expect(init?.body).toBeUndefined();
+	}
+	expect(await response.text()).toBe('%PDF-test');
+	expect(response.headers.get('Content-Type')).toBe('application/pdf');
+	expect(response.headers.get('Content-Disposition')).toContain('paper-2.pdf');
+	expect(response.headers.get('Cache-Control')).toContain('no-store');
+	expect(response.headers.has('Set-Cookie')).toBe(false);
+	const failed = await paperRequest(get, 'pdf', '2');
+	expect(failed.status).toBe(502);
+	expect(await failed.text()).toContain('无法连接论文生成服务');
+	expect(papers).not.toHaveBeenCalled();
 });
 
 it('keeps sync and analysis accessible without inferring missing submission states', async () => {

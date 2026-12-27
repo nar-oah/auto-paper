@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { strFromU8, unzipSync } from "fflate";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { listPapers } from "../src/catalog";
 import { uploadPaper } from "../src/papers";
 import { seedCourse } from "./fixtures";
 
@@ -14,22 +15,30 @@ const png = Uint8Array.from(
 );
 const figure = new File([png], "模型.png", { type: "image/png" });
 const path = "管理学原理/模型.png";
-const source = [
-	"\uFEFF# **管理** &amp; 实践",
-	"## 摘要",
-	"正文。",
-	"",
-	"- ![模型](./" + path + ")",
-	"",
-	"![复用][fig]",
-	"",
-	"[fig]: " + encodeURI(path),
-	"",
-	"~~~md",
-	"# 围栏内不是标题",
-	"![示例](https://example.com/fake.png)",
-	"~~~",
-].join("\r\n");
+function manuscript(body: string, title = "标题") {
+	return [
+		"# " + title,
+		"摘要：主题。",
+		"关键词：管理；实践",
+		"## 引言",
+		body,
+		"## 参考文献",
+		"[1] 作者. 题名[J].",
+	].join("\n\n");
+}
+
+const source =
+	"\uFEFF" +
+	manuscript(
+		[
+			"正文[1]。",
+			"![模型](./" + path + ")",
+			"资料来源：整理。",
+			"![复用](" + encodeURI(path) + ")",
+			"资料来源：整理。",
+		].join("\n\n"),
+		"管理 &amp; 实践",
+	).replaceAll("\n", "\r\n");
 
 beforeEach(async () => {
 	await seedCourse();
@@ -44,7 +53,7 @@ function form(text: string, images: Array<File> = [], name = fileName) {
 	return body;
 }
 
-const replacement = () => form("新论文\n===\n\n新正文");
+const replacement = () => form(manuscript("新正文[1]。", "新论文"));
 
 function request(body: FormData, version?: string) {
 	return new Request(url, {
@@ -72,6 +81,8 @@ async function create() {
 function current() {
 	return env.DB.prepare("SELECT version FROM papers WHERE course_id = 1").first<string>("version");
 }
+
+const list = async () => (await exports.default.fetch("https://paper-management/papers")).json();
 
 async function keys() {
 	return (await env.FILES.list()).objects.map((item) => item.key);
@@ -192,7 +203,7 @@ it("only publishes one of two competing uploads and discards the losing version"
 	const version = await create();
 	const responses = await Promise.all(
 		["甲", "乙"].map((title) =>
-			exports.default.fetch(request(form("# " + title + "\n\n正文"), version)),
+			exports.default.fetch(request(form(manuscript("正文[1]。", title)), version)),
 		),
 	);
 	expect(responses.map(({ status }) => status).sort((a, b) => a - b)).toEqual([200, 409]);
@@ -223,8 +234,8 @@ it("rejects invalid content, unsafe references and mismatched uploads before any
 		form(source, [new File(["fake"], "模型.png")]),
 		form(source, [new File([png], "模型.png", { type: "image/jpeg" })]),
 		form(source.replaceAll("模型.png", "模型.jpg"), [new File([png], "模型.jpg")]),
-		form("# 标题\n正文", [figure]),
-		form("# 标题\n正文", [new File([png], "a.svg")]),
+		form(manuscript("正文[1]。"), [figure]),
+		form(manuscript("正文[1]。"), [new File([png], "a.svg")]),
 		...[
 			"../模型.png",
 			"/" + path,
@@ -234,7 +245,7 @@ it("rejects invalid content, unsafe references and mismatched uploads before any
 			"https://example.com/a.png",
 			"//example.com/a.png",
 			"data:image/png;base64,AAAA",
-		].map((ref) => form("# 标题\n\n![](" + ref + ")")),
+		].map((ref) => form(manuscript("正文[1]。\n\n![模型](" + ref + ")\n\n资料来源：整理。"))),
 		form("# 标题\n\n![图][img]\n\n[img]: https://example.com/fake.jpg"),
 	]) {
 		const response = await exports.default.fetch(request(body));
@@ -262,31 +273,46 @@ it("checks Markdown bytes, individual image sizes and file counts", async () => 
 	expect(await keys()).toEqual([]);
 });
 
-it("requires visible body text outside headings, empty blocks and image descriptions", async () => {
-	for (const body of [
-		">",
-		"&nbsp;",
-		"&#8203;",
-		"\u200B\u200D",
-		"~~~ts\n~~~",
-		"## **子标题**",
-		"- **&nbsp;**",
-		"![图](./" + path + ")",
+it("rejects invalid paper structure with a specific error before storing any objects", async () => {
+	for (const [body, code] of [
+		["&nbsp;", "INVALID_MARKDOWN"],
+		["&#8203;", "INVALID_MARKDOWN"],
+		["\u200B\u200D", "INVALID_MARKDOWN"],
+		["## 小标题", "INVALID_MARKDOWN"],
+		["正文[1]。\n\n### （一）手动编号", "INVALID_HEADING"],
+		["正文[1]。\n\n![模型](./" + path + ")", "INVALID_SOURCE"],
+		["正文[1]。\n\n|列|\n|---|\n|值|", "INVALID_TABLE"],
+		["正文[1]。\n\n> 引用", "UNSUPPORTED_MARKDOWN"],
+		["正文[1]。\n\n~~~js\nconst value = 1;\n~~~", "UNSUPPORTED_MARKDOWN"],
+		["正文[1]。<i>内容</i>", "UNSUPPORTED_MARKDOWN"],
+		["正文[2]。", "INVALID_CITATION"],
 	]) {
-		const response = await exports.default.fetch(
-			request(form("# **题**\n\n" + body, body.startsWith("!") ? [figure] : [])),
-		);
+		const response = await exports.default.fetch(request(form(manuscript(body))));
 		expect(response.status).toBe(400);
-		expect(await response.json()).toMatchObject({ error: { code: "INVALID_MARKDOWN" } });
+		expect(await response.json()).toMatchObject({ error: { code, message: expect.any(String) } });
 	}
+	expect(await keys()).toEqual([]);
+	expect(await current()).toBeNull();
 });
 
-it.each(["|列|\n|---|\n|值|", "> - **正文**", "~~~js\nconst value = 1;\n~~~"])(
-	"accepts visible text in Markdown blocks %#",
-	async (body) => {
-		expect((await exports.default.fetch(request(form("# 标题\n\n" + body)))).status).toBe(200);
-	},
-);
+it("only reports the current PDF and cleans generated files on replacement and deletion", async () => {
+	const version = await create();
+	const pdf = `papers/1/${version}/paper.pdf`;
+	await env.FILES.put(pdf, "pdf");
+	expect(await list()).toMatchObject({ data: [{ paper: { version, pdfReady: true } }] });
+	const zip = await exports.default.fetch(url);
+	expect(unzipSync(new Uint8Array(await zip.arrayBuffer()))["paper.pdf"]).toBeUndefined();
+	expect((await exports.default.fetch(request(replacement(), version))).status).toBe(200);
+	expect(await env.FILES.head(pdf)).toBeNull();
+	await env.FILES.put(pdf, "stale");
+	const latest = await current();
+	expect(await list()).toMatchObject({ data: [{ paper: { version: latest, pdfReady: false } }] });
+	const nextPdf = `papers/1/${latest}/paper.pdf`;
+	await env.FILES.put(nextPdf, "pdf");
+	expect((await remove(latest!)).status).toBe(200);
+	expect(await env.FILES.head(nextPdf)).toBeNull();
+	expect(await keys()).toEqual([pdf]);
+});
 
 it("rejects metadata names that collide with the manifest or disappear during import", async () => {
 	for (const name of [
@@ -298,12 +324,19 @@ it("rejects metadata names that collide with the manifest or disappear during im
 	]) {
 		expect((await exports.default.fetch(request(form("# 题\n\n正文", [], name)))).status).toBe(400);
 	}
-	const hidden = form("# 题\n\n正文 ![图](./管理学原理/._图.png)", [new File([png], "._图.png")]);
+	const hidden = form(
+		manuscript("正文[1]。\n\n![模型](./管理学原理/._图.png)\n\n资料来源：整理。"),
+		[new File([png], "._图.png")],
+	);
 	expect((await exports.default.fetch(request(hidden))).status).toBe(400);
 });
 
 const image = (file: File) =>
-	request(form("# 题\n\n正文 ![图](./管理学原理/" + file.name + ")", [file]));
+	request(
+		form(manuscript("正文[1]。\n\n![模型](./管理学原理/" + file.name + ")\n\n资料来源：整理。"), [
+			file,
+		]),
+	);
 
 it("rejects truncated images, zero dimensions and empty image data, and accepts a complete JPEG", async () => {
 	// A 1 × 1 monochrome JPEG with a single scan.
@@ -358,4 +391,12 @@ it("recovers a committed replacement if D1 loses the acknowledgement", async () 
 	expect(await response.json()).toMatchObject({ data: { title: "新论文", version: latest } });
 	expect(await keys()).toEqual([`papers/1/${latest}/${fileName}`]);
 	expect((await exports.default.fetch(url)).status).toBe(200);
+});
+
+it("keeps paper metadata available if a PDF status lookup fails", async () => {
+	const version = await create();
+	const head = vi.fn().mockRejectedValueOnce(new Error("unavailable"));
+	const response = await listPapers(env.DB, Object.assign({}, env.FILES, { head }));
+	expect(head).toHaveBeenCalledWith(`papers/1/${version}/paper.pdf`);
+	expect(await response.json()).toMatchObject({ data: [{ paper: { version, pdfReady: false } }] });
 });
