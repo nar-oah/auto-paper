@@ -119,7 +119,7 @@ function tableBlock(table: Tokens.Table, caption: string) {
 		const cells = line
 			.trim()
 			.replaceAll(/\\./gu, "")
-			.replace(/^\||\|$/gu, "")
+			.replaceAll(/^\||\|$/gu, "")
 			.split("|");
 		if (cells.length > header.length) {
 			throw new UploadError("INVALID_TABLE", "表格数据列多于表头，请检查分隔符及竖线转义。");
