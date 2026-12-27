@@ -37,11 +37,22 @@ function badFont(file: string) {
 
 async function checkResources(page: PrintPage) {
 	const failure = await page.evaluate(async (faces) => {
+		// Exercise every distinct character, including those that could silently use a system font.
+		const characters = Array.from(new Set(document.body.textContent)).join("");
+		const latin = characters.replaceAll(/[^\u0020-\u024f]/gu, "");
+		const chinese = characters.replaceAll(/[\u0000-\u024f]/gu, "");
+		const title = document.querySelector("main h1")?.textContent ?? "";
 		for (const { family, weight, sample, file } of faces) {
 			const probe = document.createElement("span");
 			probe.className = "font-probe";
 			probe.style.font = `${weight} 12pt "${family}"`;
-			probe.textContent = sample;
+			const glyphs =
+				family === "SimSun"
+					? chinese
+					: family === "SimHei"
+						? title.replaceAll(/[\u0000-\u024f]/gu, "")
+						: latin;
+			probe.textContent = sample + glyphs;
 			document.body.insertAdjacentElement("beforeend", probe);
 			const loaded = await document.fonts.load(probe.style.font, sample).catch(() => []);
 			if (loaded.length !== 1 || loaded[0].status !== "loaded") {
@@ -81,7 +92,13 @@ async function checkResources(page: PrintPage) {
 			const { fonts: used } = await client.send("CSS.getPlatformFontsForNode", {
 				nodeId: nodeIds[i],
 			});
-			if (used.length !== 1 || !used[0].isCustomFont || used[0].postScriptName !== name) {
+			if (used.some((font) => !font.isCustomFont)) {
+				throw new GenerationError(
+					"UNSUPPORTED_GLYPH",
+					file + " 无法覆盖论文中的部分字符，请检查特殊符号或生僻字。",
+				);
+			}
+			if (used.length !== 1 || used[0].postScriptName !== name) {
 				throw badFont(file);
 			}
 		}),

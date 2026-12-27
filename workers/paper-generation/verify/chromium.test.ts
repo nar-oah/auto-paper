@@ -148,6 +148,12 @@ it.each(["swapped", "image"] as const)(
 	},
 );
 
+it("detects per-glyph fallback even when all four fonts have loaded", async () => {
+	const page = await newPage();
+	await expect(print(page, "市场分析📈")).rejects.toMatchObject({ code: "UNSUPPORTED_GLYPH" });
+	await page.close();
+});
+
 it("measures mixed-width titles and rejects a third line", async () => {
 	const page = await newPage();
 	for (const [title, lines] of [
