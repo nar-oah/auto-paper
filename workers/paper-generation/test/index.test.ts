@@ -239,3 +239,17 @@ it("explains how to recover when the paper migration has not been applied", asyn
 	await env.DB.prepare("DROP TABLE papers").run();
 	await failure(await request("generate"), 503, "PAPER_SCHEMA_MISSING");
 });
+
+it("distinguishes temporarily unavailable R2 from a missing paper", async () => {
+	await seed();
+	const files = Object.assign({}, env.FILES, {
+		get: vi.fn().mockRejectedValue(new Error("unavailable")),
+	});
+	for (const action of ["generate", "pdf"] as const) {
+		await expect(request(action, "v1", files)).rejects.toMatchObject({
+			status: 503,
+			code: "R2_READ",
+		});
+	}
+	expect(render).not.toHaveBeenCalled();
+});

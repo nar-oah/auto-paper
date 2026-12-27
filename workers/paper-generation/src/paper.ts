@@ -28,6 +28,10 @@ async function current(db: D1Database, courseId: number) {
 
 const assetMap = z.record(z.string(), z.object({ key: z.string() }));
 
+function readFailed(): never {
+	throw new GenerationError("R2_READ", "读取论文文件失败，请稍后重试。", 503);
+}
+
 async function readPaper(bucket: R2Bucket, courseId: number, paper: Paper) {
 	const prefix = `papers/${courseId}/${paper.version}/`;
 	const directory = paper.fileName.slice(0, -3);
@@ -41,7 +45,7 @@ async function readPaper(bucket: R2Bucket, courseId: number, paper: Paper) {
 	) {
 		throw new GenerationError("INVALID_PAPER", "论文源文件记录无效，请重新上传。");
 	}
-	const file = await bucket.get(paper.markdownKey);
+	const file = await bucket.get(paper.markdownKey).catch(readFailed);
 	if (!file || file.size > 1024 * 1024) {
 		throw new GenerationError(
 			"FILE_NOT_FOUND",
@@ -49,7 +53,7 @@ async function readPaper(bucket: R2Bucket, courseId: number, paper: Paper) {
 			404,
 		);
 	}
-	const source = parseMarkdown(await file.arrayBuffer(), directory);
+	const source = parseMarkdown(await file.arrayBuffer().catch(readFailed), directory);
 	const images = Array.from(source.paths, (path) => {
 		if (assets.data[path]?.key !== prefix + path) {
 			throw new GenerationError("MISSING_IMAGE", "缺少论文引用的图片：" + path);
@@ -74,23 +78,20 @@ export async function handlePaper(
 		throw conflict();
 	}
 	const key = pdfKey(courseId, paper.version);
-	const isCurrent = async () => {
-		const latest = await current(env.DB, courseId);
-		return latest?.version === paper.version && latest.courseName === paper.courseName;
-	};
 	let published = false;
-	async function checkVersion() {
+	const checkVersion = async () => {
 		// A concurrent upload can retire the source during a read, print or R2 write.
-		if (!(await isCurrent())) {
+		const latest = await current(env.DB, courseId);
+		if (latest?.version !== paper.version || latest.courseName !== paper.courseName) {
 			if (published) {
 				await env.FILES.delete(key).catch(() => undefined);
 			}
 			throw conflict();
 		}
-	}
+	};
 	try {
 		if (request.method === "GET") {
-			const pdf = await env.FILES.get(key);
+			const pdf = await env.FILES.get(key).catch(readFailed);
 			if (!pdf) {
 				throw new GenerationError("PDF_NOT_FOUND", "当前论文还没有 PDF，请先生成。", 404);
 			}
@@ -107,9 +108,7 @@ export async function handlePaper(
 		const { images, html } = await readPaper(env.FILES, courseId, paper);
 		const resources = ctx.exports.PaperResources({ props: { images } });
 		const bytes = await renderPdf(env.BROWSER, resources, html);
-		if (!(await isCurrent())) {
-			throw conflict();
-		}
+		await checkVersion();
 		const saved = await env.FILES.put(key, bytes, {
 			httpMetadata: { contentType: "application/pdf" },
 		}).catch(() => null);

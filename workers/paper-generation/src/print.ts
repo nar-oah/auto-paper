@@ -40,7 +40,7 @@ async function checkResources(page: PrintPage) {
 		// Exercise every distinct character, including those that could silently use a system font.
 		const characters = Array.from(new Set(document.body.textContent)).join("");
 		const latin = characters.replaceAll(/[^\u0020-\u024f]/gu, "");
-		const chinese = characters.replaceAll(/[\u0000-\u024f]/gu, "");
+		const chinese = characters.replaceAll(/[\s\u0020-\u024f]/gu, "");
 		const title = document.querySelector("main h1")?.textContent ?? "";
 		for (const { family, weight, sample, file } of faces) {
 			const probe = document.createElement("span");
@@ -50,7 +50,7 @@ async function checkResources(page: PrintPage) {
 				family === "SimSun"
 					? chinese
 					: family === "SimHei"
-						? title.replaceAll(/[\u0000-\u024f]/gu, "")
+						? title.replaceAll(/[\s\u0020-\u024f]/gu, "")
 						: latin;
 			probe.textContent = sample + glyphs;
 			document.body.insertAdjacentElement("beforeend", probe);
