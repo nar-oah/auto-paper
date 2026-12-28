@@ -61,9 +61,12 @@ async function readForm(request: Request) {
 	}
 	const bytes = Buffer.from(await file.arrayBuffer());
 	// Reject renamed files without unpacking uploaded archives in the sync Worker.
-	const valid = extension === "docx"
-		? bytes.subarray(0, 4).equals(Buffer.from("504b0304", "hex")) && bytes.includes("word/document.xml")
-		: bytes.subarray(0, 8).equals(Buffer.from("d0cf11e0a1b11ae1", "hex")) && bytes.includes("WordDocument", 0, "utf16le");
+	const valid =
+		extension === "docx"
+			? bytes.subarray(0, 4).equals(Buffer.from("504b0304", "hex")) &&
+				bytes.includes("word/document.xml")
+			: bytes.subarray(0, 8).equals(Buffer.from("d0cf11e0a1b11ae1", "hex")) &&
+				bytes.includes("WordDocument", 0, "utf16le");
 	if (!valid) {
 		return badFile();
 	}
