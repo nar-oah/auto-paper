@@ -44,17 +44,17 @@ async function syncStatus(db: D1Database, id: string, errors: boolean) {
 		return failure(404, "RUN_NOT_FOUND");
 	}
 	if (!errors) {
-		const platformErrors = run.error
-			? (
-					await db
-						.prepare(`
-			SELECT DISTINCT source, code FROM sync_errors WHERE run_id = ? AND source IS NOT NULL AND node_id IS NULL
+		if (!run.error) {
+			return success({ ...run, platformErrors: [] });
+		}
+		const { results } = await db
+			.prepare(`
+			SELECT source, code FROM sync_errors WHERE run_id = ? AND source IS NOT NULL AND node_id IS NULL
+			GROUP BY source, code ORDER BY min(rowid)
 		`)
-						.bind(run.id)
-						.all()
-				).results
-			: [];
-		return success({ ...run, platformErrors });
+			.bind(run.id)
+			.all();
+		return success({ ...run, platformErrors: results });
 	}
 
 	const rows = await db

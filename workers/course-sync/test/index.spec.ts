@@ -851,6 +851,29 @@ describe("multi-platform catalogs", () => {
 		});
 	});
 
+	it("continues with the other platforms when one login fails", async () => {
+		const s = simulation();
+		const login = s.school.login;
+		s.school.login = (origin) =>
+			origin === s.addresses.online ? Response.json({ msg: "账号或密码错误" }) : login(origin);
+		s.school.otherCourses = () => result(links(1));
+		await s.start();
+		await s.drain();
+		expect(await s.latest()).toMatchObject({
+			data: {
+				status: "partial",
+				succeededCourses: 2,
+				platformErrors: [{ source: "online", code: "CREDENTIALS" }],
+			},
+		});
+		expect(await (await s.request("/courses")).json()).toMatchObject({
+			data: [
+				{ source: "labor", candidateCount: 1 },
+				{ source: "publicWelfare", candidateCount: 1 },
+			],
+		});
+	});
+
 	it("keeps prior files when a platform loses authentication or a download fails mid-sync", async () => {
 		const s = simulation();
 		s.school.otherCourses = () => result(links(1));

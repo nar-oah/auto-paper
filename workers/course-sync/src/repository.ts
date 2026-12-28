@@ -43,7 +43,7 @@ export async function saveCatalog(db: D1Database, task: Task, catalogs: Array<Ca
 	const courses = catalogs.flatMap((catalog) => {
 		const { source } = catalog;
 		if ("error" in catalog) {
-			errors.push(recordError(db, task, catalog.error, null, null, null, source));
+			errors.push(recordError(db, { ...task, source }, catalog.error));
 			return [];
 		}
 		sessions[source] = catalog.session;
@@ -98,7 +98,6 @@ export function recordError(
 	nodeId: number | null = null,
 	materialId: number | null = null,
 	kind: Source["kind"] | null = null,
-	source = task.source,
 ) {
 	return db
 		.prepare(`
@@ -113,7 +112,7 @@ export function recordError(
 			materialId,
 			kind,
 			code,
-			source,
+			task.source,
 			task.id,
 			task.revision,
 		);
@@ -123,9 +122,9 @@ export function recordError(
 function retainMaterials(db: D1Database, runId: string) {
 	return db
 		.prepare(`
-		UPDATE materials AS m SET last_run_id = ?1 WHERE m.status = 'downloaded' AND EXISTS (
-			SELECT 1 FROM courses c JOIN sync_tasks t ON t.course_id = c.id AND t.run_id = c.last_run_id
-			WHERE c.id = m.course_id AND c.last_run_id = ?1 AND c.previous_run_id = m.last_run_id AND t.status = 'failed'
+		UPDATE materials SET last_run_id = ?1 WHERE status = 'downloaded' AND (course_id, last_run_id) IN (
+			SELECT c.id, c.previous_run_id FROM courses c JOIN sync_tasks t ON t.course_id = c.id AND t.run_id = c.last_run_id
+			WHERE c.last_run_id = ?1 AND t.status = 'failed'
 		)
 	`)
 		.bind(runId);
