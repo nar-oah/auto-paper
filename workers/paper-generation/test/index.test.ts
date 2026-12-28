@@ -295,3 +295,24 @@ it("recovers from an interrupted or failed render and skips courses submitted du
 	await failure(await batchRequest("pdf"), 409, "COURSE_SUBMITTED");
 	expect((await request("pdf")).ok).toBe(true);
 });
+
+it.each(["manual", "labor", "publicWelfare"])(
+	"keeps a %s paper available after only the online catalog advances",
+	async (source) => {
+		await seed();
+		await env.DB.batch([
+			env.DB.prepare(
+				`UPDATE sync_runs SET catalog_sources = '["labor","publicWelfare"]' WHERE id = 'run'`,
+			),
+			env.DB.prepare("UPDATE courses SET source = ?, last_run_id = ? WHERE id = 1").bind(
+				source,
+				source === "manual" ? "manual" : "run",
+			),
+			env.DB.prepare(
+				"INSERT INTO sync_runs (id, status, catalog_ready) VALUES ('next', 'partial', 1)",
+			),
+		]);
+		expect((await batchRequest("generate")).ok).toBe(true);
+		expect((await batchRequest("pdf")).ok).toBe(true);
+	},
+);
