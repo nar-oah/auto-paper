@@ -79,8 +79,10 @@ async function scan(
 	writes: Array<D1PreparedStatement>,
 	lastAttempt: boolean,
 ): Promise<boolean> {
-	// oxlint-disable-next-line typescript/no-non-null-assertion -- Only course tasks enter the scan.
-	const courseId = task.remote_id!;
+	const { course_id: localId, remote_id: courseId } = task;
+	if (!courseId || !localId) {
+		throw new SyncError("INVALID_COURSE_ID");
+	}
 	let remaining = SCAN_BUDGET;
 	async function markStarted(assessmentId: number) {
 		// Persist before the state-changing GET, even if delivery is interrupted and the list still shows flag 0.
@@ -186,7 +188,7 @@ async function scan(
 						remaining -= ITEM_COST;
 						stored = await storeDocument(
 							env.FILES,
-							task.course_id!,
+							localId,
 							node.id,
 							item,
 							extension,
@@ -229,7 +231,7 @@ async function scan(
 }
 
 export async function processCourse(env: Env, task: Task, lastAttempt: boolean) {
-	if (!task.session || !task.source || !task.remote_id || !task.course_id) {
+	if (!task.session || !task.source) {
 		throw new SyncError("SESSION_INVALID");
 	}
 	// oxlint-disable-next-line typescript/no-unsafe-assignment -- Resume the cursor persisted by this Worker.

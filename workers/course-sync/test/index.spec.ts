@@ -762,3 +762,143 @@ describe("course sync worker", () => {
 		expect(new Set(s.pending.map((job) => job.taskId)).size).toBe(102);
 	});
 });
+
+describe("multi-platform catalogs", () => {
+	it("uses remote IDs only at school and preserves all local IDs when the domain changes", async () => {
+		const s = simulation();
+		await env.DB.prepare(
+			"INSERT INTO courses (id, name, source, last_run_id, submitted) VALUES (7, '手工课', 'manual', 'manual', 1)",
+		).run();
+		s.school.courses = () => result([{ id: 7, name: "在线" }]);
+		s.school.otherCourses = (url) =>
+			result([{ id: 7, name: url === s.addresses.labor ? "劳动" : "公益" }]);
+		const chapters = vi.spyOn(s.school, "chapters");
+		const discover = vi.spyOn(s.school, "discover");
+		for (const labor of [s.addresses.labor, "https://new-labor.taiskeji.com"]) {
+			s.addresses.labor = labor;
+			await s.start();
+			await s.drain();
+			expect(await s.latest()).toMatchObject({
+				data: { status: "succeeded", totalCourses: 3, succeededCourses: 3, platformErrors: [] },
+			});
+			expect(chapters.mock.calls).toEqual(Object.values(s.addresses).map((url) => [7, url]));
+			chapters.mockClear();
+			expect(await (await s.request("/courses")).json()).toMatchObject({
+				data: [
+					{ id: 7, name: "手工课", source: "manual", lastRunId: "manual" },
+					{ id: 8, name: "在线", source: "online", candidateCount: 1 },
+					{ id: 9, name: "劳动", source: "labor", candidateCount: 1 },
+					{ id: 10, name: "公益", source: "publicWelfare", candidateCount: 1 },
+				],
+			});
+		}
+		expect(discover).toHaveBeenCalledTimes(2);
+		expect(await env.DB.prepare("SELECT count(*) AS n FROM courses").first("n")).toBe(4);
+		expect(
+			await env.DB.prepare("SELECT submitted FROM courses WHERE id = 7").first("submitted"),
+		).toBe(1);
+		expect((await env.FILES.list()).objects).toHaveLength(3);
+		expect(s.sendAnalysis).toHaveBeenCalledTimes(1);
+	});
+
+	it("advances only successful catalogs and reports each invalid or unavailable platform", async () => {
+		const s = simulation();
+		s.school.otherCourses = () => result(links(1));
+		const previous = await s.start();
+		await s.drain();
+
+		s.addresses.labor = "http://invalid.example";
+		s.school.otherCourses = () => Response.json({ status: false, result: { list: [] } });
+		s.school.courses = () => result([{ id: 1, name: "已更新" }]);
+		const next = await s.start();
+		await s.drain();
+		const platformErrors = [
+			{ source: "labor", code: "INVALID_PLATFORM_URL" },
+			{ source: "publicWelfare", code: "INVALID_RESPONSE" },
+		];
+		expect(await s.latest()).toMatchObject({
+			data: { status: "partial", totalCourses: 1, succeededCourses: 1, platformErrors },
+		});
+		expect(await (await s.request("/sync/" + next + "/errors")).json()).toMatchObject({
+			data: platformErrors,
+		});
+		expect(await (await s.request("/courses")).json()).toMatchObject({
+			data: [
+				{ name: "已更新", source: "online", lastRunId: next },
+				{ source: "labor", lastRunId: previous, candidateCount: 1 },
+				{ source: "publicWelfare", lastRunId: previous, candidateCount: 1 },
+			],
+		});
+		expect((await s.request("/courses/2/materials/3/5/file")).status).toBe(200);
+		expect(s.http.mock.calls.some(([input]) => String(input).includes("invalid.example"))).toBe(
+			false,
+		);
+
+		s.school.discover = () => Response.json({ data: {} });
+		await s.start();
+		await s.drain();
+		expect(await s.latest()).toMatchObject({
+			data: {
+				status: "failed",
+				platformErrors: Object.keys(s.addresses).map((source) => ({
+					source,
+					code: "INVALID_PLATFORM_URL",
+				})),
+			},
+		});
+		expect(await (await s.request("/courses")).json()).toMatchObject({
+			data: [{ lastRunId: next }, { lastRunId: previous }, { lastRunId: previous }],
+		});
+	});
+
+	it("keeps prior files when a platform loses authentication or a download fails mid-sync", async () => {
+		const s = simulation();
+		s.school.otherCourses = () => result(links(1));
+		await s.start();
+		await s.drain();
+		const chapters = s.school.chapters;
+		s.school.chapters = (id, origin) =>
+			origin === s.addresses.labor ? Response.json({ msg: "登录已失效" }) : chapters(id, origin);
+		await s.start();
+		await s.deliver();
+		s.run.mockRejectedValueOnce(new Error("3036: private"));
+		s.school.download = vi
+			.fn(s.school.download)
+			.mockResolvedValueOnce(new Response(null, { status: 404 }));
+		await s.drain();
+		expect(await s.latest()).toMatchObject({
+			data: {
+				status: "partial",
+				failedCourses: 2,
+				succeededCourses: 1,
+				platformErrors: [
+					{ source: "online", code: "MATERIAL_FAILURES" },
+					{ source: "labor", code: "CAPTCHA_QUOTA" },
+				],
+			},
+		});
+		for (const id of [1, 2, 3]) {
+			expect((await s.request(`/courses/${id}/materials/3/5/file`)).status).toBe(200);
+		}
+	});
+
+	it("retries Microlink failure without sending credentials or replacing active data", async () => {
+		const s = simulation();
+		const previous = await s.start();
+		await s.drain();
+		s.school.discover = () => new Response("private", { status: 424 });
+		await s.start();
+		const job = s.pending.shift()!;
+		for (let attempt = 1; attempt <= 4; attempt++) {
+			expect(await s.deliver(job, attempt)).toHaveLength(1);
+		}
+		await s.deliver(job, 1, true);
+		expect(await s.latest()).toMatchObject({
+			data: { status: "failed", error: "PLATFORM_DISCOVERY" },
+		});
+		expect(s.run).toHaveBeenCalledTimes(3);
+		expect(await (await s.request("/courses")).json()).toMatchObject({
+			data: [{ lastRunId: previous }],
+		});
+	});
+});
