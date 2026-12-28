@@ -8,6 +8,7 @@
 	import AnalysisFeedback from './AnalysisFeedback.svelte';
 	import CourseCard from './CourseCard.svelte';
 	import SyncStatus from './SyncStatus.svelte';
+	import ManualCourse from './ManualCourse.svelte';
 	import PaperTools from './PaperTools.svelte';
 	import type { Course, PaperAction } from './paper';
 	import { isSyncing } from './sync';
@@ -18,8 +19,9 @@
 	let networkError = $state<ActionData>(null);
 	let feedback = $derived(submitting ? null : (networkError ?? form));
 	let paperTools = $state<{ run(action: PaperAction, course: Course): Promise<boolean> }>();
+	let manualBusy = $state(false);
 	let paperBusy = $state(false);
-	let busy = $derived(refreshing || submitting !== null || paperBusy);
+	let busy = $derived(refreshing || submitting !== null || paperBusy || manualBusy);
 	let groups = $derived.by(() => {
 		const courses = data.courses ?? [];
 		return [
@@ -184,6 +186,9 @@
 								{feedback?.syncMessage ?? '正在同步课程。'}数据将自动刷新。
 							</div>
 						{/if}
+						{#each data.latest?.issues ?? [] as issue (issue)}
+							<div class="text-amber-800">{issue}</div>
+						{/each}
 						{#if feedback?.syncError}
 							<div class="text-red-700">{feedback.syncError}</div>
 						{:else if feedback?.target && (feedback.target === 'all' || !data.courses?.some((course) => String(course.id) === feedback.target))}
@@ -204,6 +209,7 @@
 				/>
 			</div>
 
+			<ManualCourse {busy} bind:pending={manualBusy} />
 			{#if data.courses && data.courses.length}
 				<PaperTools courses={data.courses} {busy} bind:pending={paperBusy} bind:this={paperTools} />
 				{#each groups as group (group.name)}
@@ -270,7 +276,7 @@
 					</h2>
 					<p class="m-0 text-sm text-slate-500 leading-6">
 						{data.courses
-							? '同步后的课程、资料和论文要求将显示在这里。'
+							? '同步课程或手动添加课程后，可在这里查看资料和论文要求。'
 							: '暂时无法获取课程列表，请稍后刷新重试。'}
 					</p>
 				</section>
