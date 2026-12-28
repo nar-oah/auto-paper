@@ -57,27 +57,37 @@ function simulation() {
 		AI: Object.assign({}, env.AI, { run }),
 	};
 
+	const addresses = {
+		online: "https://online.taiskeji.com",
+		labor: "https://labor.taiskeji.com",
+		publicWelfare: "https://public.taiskeji.com",
+	};
 	const school = {
+		discover: () => Response.json({ status: "success", data: addresses }),
 		courses: () => result(links(1)),
-		chapters: (_id: number) => result([{ nodeList: [{ id: 3, name: "材料", tabFile: true }] }]),
+		otherCourses: (_origin: string) => result([]),
+		chapters: (_id: number, _origin: string) => result([{ nodeList: [{ id: 3, name: "材料", tabFile: true }] }]),
 		page: (_id: number, _page: number) => result([file(5)]),
 		assessments: (nodeId: number) => result([nodeId === exam.id ? examTask : workTask]),
 		detail: (_url: URL) => prompt(),
 		download: (path: string): Response | Promise<Response> => new Response("content-" + path),
-		login: () => Response.json({ redirect: "https://canvards.taiskeji.com/?token=mock-token" }),
+		login: (origin: string) => Response.json({ redirect: origin + "/?token=mock-token-" + new URL(origin).host }),
 	};
 	const http = vi.fn<typeof fetch>(async (input, init) => {
 		const url = new URL(String(input));
+		if (url.host === "api.microlink.io") {
+			return school.discover();
+		}
 		if (url.host === "s3.taiskeji.com") {
 			return school.download(url.pathname);
 		}
 		if (url.pathname === "/service/code") {
 			return new Response("png", {
-				headers: { "Content-Type": "image/png", "Set-Cookie": "sid=mock-session; Path=/" },
+				headers: { "Content-Type": "image/png", "Set-Cookie": "sid=mock-session-" + url.host + "; Path=/" },
 			});
 		}
 		if (url.pathname === "/user/login.json") {
-			return school.login();
+			return school.login(url.origin);
 		}
 		if (/^\/api\/(exam|work)[./]/.test(url.pathname)) {
 			return school.detail(url);
@@ -85,16 +95,16 @@ function simulation() {
 		const form = init?.body;
 		assert.instanceOf(form, FormData);
 		if (
-			new Headers(init?.headers).get("Cookie") !== "sid=mock-session" ||
-			form.get("token") !== "mock-token"
+			new Headers(init?.headers).get("Cookie") !== "sid=mock-session-" + url.host ||
+			form.get("token") !== "mock-token-" + url.host
 		) {
 			throw new Error("lost test session");
 		}
 		if (url.pathname === "/api/course/list.json") {
-			return school.courses();
+			return url.origin === addresses.online ? school.courses() : school.otherCourses(url.origin);
 		}
 		if (url.pathname === "/api/course/chapter.json") {
-			return school.chapters(Number(form.get("courseId")));
+			return school.chapters(Number(form.get("courseId")), url.origin);
 		}
 		if (url.pathname === "/api/node/material.json") {
 			return school.page(Number(form.get("nodeId")), Number(form.get("page")));
@@ -142,6 +152,7 @@ function simulation() {
 		drain,
 		latest,
 		school,
+		addresses,
 		http,
 		run,
 		send,
@@ -277,7 +288,7 @@ describe("course sync worker", () => {
 		const id = await s.start();
 		await s.drain();
 		expect(starts).toBe(1);
-		expect(s.run).toHaveBeenCalledTimes(2);
+		expect(s.run).toHaveBeenCalledTimes(4);
 		expect(await (await s.request("/sync/" + id + "/errors")).json()).toMatchObject({
 			data: [
 				{ nodeId: exam.id, kind: "exam", materialId: 5, code: "IN_PROGRESS_NO_PROMPT" },
@@ -328,18 +339,18 @@ describe("course sync worker", () => {
 		expect(await s.deliver()).toEqual([]);
 		await s.deliver(discover);
 		expect(s.pending).toHaveLength(1);
-		const session = await env.DB.prepare("SELECT session FROM sync_runs").first<string>("session");
+		const session = await env.DB.prepare("SELECT session FROM sync_runs WHERE id != 'manual'").first<string>("session");
 		expect(session).toBeTruthy();
 		expect(session).not.toMatch(/mock-token|mock-session|test-password/);
 		const task = s.pending[0];
 		await s.drain();
 		await s.deliver(task);
 		await s.deliver(task, 1, true);
-		expect(s.http).toHaveBeenCalledTimes(6);
+		expect(s.http).toHaveBeenCalledTimes(13);
 		expect(await s.latest()).toMatchObject({
 			data: { id, status: "succeeded", processedCourses: 1, succeededCourses: 1 },
 		});
-		expect(await env.DB.prepare("SELECT session FROM sync_runs").first("session")).toBeNull();
+		expect(await env.DB.prepare("SELECT session FROM sync_runs WHERE id != 'manual'").first("session")).toBeNull();
 		expect(
 			new TextDecoder().decode(
 				await (await s.request("/courses/1/materials/3/5/file")).arrayBuffer(),
@@ -507,13 +518,13 @@ describe("course sync worker", () => {
 		let pages = 0;
 		s.school.page = () => {
 			pages++;
-			return s.run.mock.calls.length === 1
+			return s.run.mock.calls.length === 3
 				? Response.json({ msg: "登录已失效" })
 				: result([file(1)]);
 		};
 		await s.start();
 		await s.drain();
-		expect(s.run).toHaveBeenCalledTimes(2);
+		expect(s.run).toHaveBeenCalledTimes(4);
 		expect(pages).toBe(3);
 		expect(await s.latest()).toMatchObject({ data: { status: "succeeded" } });
 	});
@@ -540,7 +551,7 @@ describe("course sync worker", () => {
 		await s.start();
 		await s.drain();
 		expect(pages).toEqual([1, 2, 12]);
-		expect(s.run).toHaveBeenCalledTimes(1);
+		expect(s.run).toHaveBeenCalledTimes(3);
 		expect(await s.latest()).toMatchObject({
 			data: { status: "succeeded", succeededCourses: 2, failedCourses: 0 },
 		});
@@ -560,7 +571,7 @@ describe("course sync worker", () => {
 		});
 	});
 
-	it("stops the whole run if AI quota is exhausted during session renewal", async () => {
+	it("stops further courses on the affected platform if AI quota is exhausted during session renewal", async () => {
 		const s = simulation();
 		s.school.courses = () => result(links(2));
 		s.school.chapters = () => Response.json({ msg: "登录已失效" });
@@ -568,11 +579,11 @@ describe("course sync worker", () => {
 		await s.deliver();
 		s.run.mockRejectedValueOnce(new Error("3036: sensitive"));
 		await s.drain();
-		expect(s.run).toHaveBeenCalledTimes(2);
+		expect(s.run).toHaveBeenCalledTimes(4);
 		expect(await s.latest()).toMatchObject({
 			data: { status: "failed", error: "CAPTCHA_QUOTA", failedCourses: 2 },
 		});
-		expect(await env.DB.prepare("SELECT session FROM sync_runs").first("session")).toBeNull();
+		expect(await env.DB.prepare("SELECT session FROM sync_runs WHERE id != 'manual'").first("session")).toBeNull();
 	});
 
 	it("records ambiguous and failed attachments without preventing later downloads or other courses", async () => {
@@ -628,7 +639,7 @@ describe("course sync worker", () => {
 		s.school.login = () => Response.json({ msg: "账号或密码错误" });
 		await s.start();
 		await s.drain();
-		expect(s.run).toHaveBeenCalledTimes(1);
+		expect(s.run).toHaveBeenCalledTimes(3);
 		expect(await s.latest()).toMatchObject({ data: { status: "failed", error: "CREDENTIALS" } });
 	});
 
@@ -639,7 +650,7 @@ describe("course sync worker", () => {
 		const discovery = s.pending.shift()!;
 		expect(await s.deliver(discovery)).toHaveLength(1);
 		expect(await s.deliver(discovery, 2)).toEqual([]);
-		expect(s.run).toHaveBeenCalledTimes(1);
+		expect(s.run).toHaveBeenCalledTimes(3);
 		expect(s.sendBatch.mock.calls[0]).toEqual(s.sendBatch.mock.calls[1]);
 		await s.drain();
 		expect(await s.latest()).toMatchObject({ data: { status: "succeeded", totalCourses: 1 } });
@@ -665,7 +676,7 @@ describe("course sync worker", () => {
 		await env.DB.prepare("UPDATE sync_runs SET touched_at = datetime('now', '-3 hours')").run();
 		await s.start();
 		await s.drain();
-		expect(s.run).toHaveBeenCalledTimes(1);
+		expect(s.run).toHaveBeenCalledTimes(3);
 		expect(
 			await env.DB.prepare("SELECT error FROM sync_runs WHERE status = 'failed'").first("error"),
 		).toBe("SYNC_TIMEOUT");
@@ -686,7 +697,7 @@ describe("course sync worker", () => {
 				finishedAt: expect.any(String),
 			},
 		});
-		expect(await env.DB.prepare("SELECT session FROM sync_runs").first("session")).toBeNull();
+		expect(await env.DB.prepare("SELECT session FROM sync_runs WHERE id != 'manual'").first("session")).toBeNull();
 		expect(
 			await env.DB.prepare("SELECT status, error FROM sync_tasks WHERE type = 'course'").first(),
 		).toEqual({
