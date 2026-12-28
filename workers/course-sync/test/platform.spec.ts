@@ -2,7 +2,7 @@ import { env as bindings } from "cloudflare:workers";
 import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 import { Platform } from "../src/platform";
 
-const base = "https://canvards.taiskeji.com";
+const base = "https://new.school.example";
 const model = "@cf/google/gemma-4-26b-a4b-it";
 const completion = (content: string, finish_reason = "stop") => ({
 	choices: [{ message: { content }, finish_reason }],
@@ -24,7 +24,7 @@ function mockSchool() {
 	} satisfies Env;
 	const http = vi.fn<typeof globalThis.fetch>();
 	vi.stubGlobal("fetch", http);
-	return { platform: new Platform(env), env, run, http };
+	return { platform: new Platform(env, base), env, run, http };
 }
 
 function formBody(init?: RequestInit) {
@@ -101,13 +101,29 @@ describe("school API", () => {
 			code: "0aZ9",
 		});
 		expect(new Headers(http.mock.calls[1][1]?.headers).get("Cookie")).toBe("sid=fake");
-		const restored = new Platform(env, await platform.session());
+		const restored = new Platform(env, base, await platform.session());
 		expect(await restored.courses()).toEqual([{ id: 8, name: "测试课" }]);
 		expect(http).toHaveBeenCalledTimes(3);
 		checkForm(http.mock.calls[2], "/api/course/list.json", { ...common, type: "0" });
 		const cookies = new Headers(http.mock.calls[2][1]?.headers).get("Cookie")?.split("; ").sort();
 		expect(cookies).toEqual(["app=course", "sid=renewed"]);
 	});
+
+	it.each([{ status: false }, { _code: 9 }])(
+		"rejects a failed response even if it contains an empty catalog or chapter list",
+		async (failure) => {
+			const { platform, http } = mockSchool();
+			const failed = () => Response.json({ ...failure, result: { list: [] } });
+			http
+				.mockResolvedValueOnce(captcha())
+				.mockResolvedValueOnce(loginResult())
+				.mockResolvedValueOnce(failed())
+				.mockResolvedValueOnce(failed());
+			await platform.login();
+			await expect(platform.courses()).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+			await expect(platform.nodes(8)).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+		},
+	);
 
 	it("keeps independent strict tab matches across chapters and every material on each page", async () => {
 		const { platform, http } = mockSchool();
