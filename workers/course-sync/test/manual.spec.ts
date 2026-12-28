@@ -120,3 +120,37 @@ it("rejects invalid forms, renamed documents and duplicate files before storing 
 	expect((await env.FILES.list()).objects).toHaveLength(0);
 	expect(sendBatch).not.toHaveBeenCalled();
 });
+
+it("bounds multipart streams without a content length", async () => {
+	const body = new ReadableStream<Uint8Array>({
+		start(controller) {
+			const chunk = new Uint8Array(1024 * 1024);
+			for (let i = 0; i < 18; i++) {
+				controller.enqueue(chunk);
+			}
+			controller.close();
+		},
+	});
+	const request = new Request(base + "/courses", {
+		method: "POST",
+		body,
+		headers: { "Content-Type": "multipart/form-data; boundary=abc" },
+	});
+	expect((await handleRequest(request, bindings)).status).toBe(413);
+	expect(sendBatch).not.toHaveBeenCalled();
+});
+
+it("does not publish a course if the original cannot be stored", async () => {
+	const request = new Request(base + "/courses", {
+		method: "POST",
+		body: form("课程", "要求.docx", docx),
+	});
+	const FILES = Object.assign({}, env.FILES, {
+		head: vi.fn().mockRejectedValue(new Error("private")),
+	});
+	const response = await handleRequest(request, { ...bindings, FILES });
+	expect(response.ok).toBe(false);
+	expect(await response.text()).not.toContain("private");
+	expect(await env.DB.prepare("SELECT id FROM courses").first()).toBeNull();
+	expect(sendBatch).not.toHaveBeenCalled();
+});
