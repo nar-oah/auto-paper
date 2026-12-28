@@ -112,3 +112,33 @@ it("limits all operations to the latest published catalog and exposes only curre
 		],
 	});
 });
+
+it("preserves online IDs, file references, analysis and submission when upgrading from 0004", async () => {
+	await reset();
+	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 4));
+	await seedCourse(7);
+	await env.DB.batch([
+		env.DB.prepare("UPDATE courses SET submitted = 1, submitted_at = '2026-01-02 12:34:56'"),
+		env.DB.prepare(`INSERT INTO papers (course_id,title,file_name,markdown_key,assets,version,sha256)
+			VALUES (7,'原论文','原稿.md','papers/7/v1/原稿.md','{}','v1','paper-hash')`),
+		env.DB.prepare(`INSERT INTO materials
+			(course_id,node_id,node_name,id,name,extension,sha256,last_run_id,status,r2_key)
+			VALUES (7,2,'期末',3,'要求','doc','original-hash','run','downloaded','requirements/7/old.doc')`),
+		env.DB.prepare(`INSERT INTO document_analyses (sha256,version,task_id,status,result)
+			VALUES ('original-hash',1,'analysis','succeeded','{"requirement":null}')`),
+	]);
+	await env.FILES.put("papers/7/v1/原稿.md", "原稿");
+	await env.FILES.put("papers/7/v1/paper.pdf", "PDF");
+
+	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+	const { results } = await env.DB.prepare(`SELECT c.id, c.source, c.remote_id, m.r2_key, a.result
+		FROM courses c JOIN materials m ON m.course_id = c.id AND m.last_run_id = c.last_run_id
+		JOIN document_analyses a ON a.sha256 = m.sha256`).all();
+	expect(results).toEqual([{
+		id: 7, source: "online", remote_id: 7, r2_key: "requirements/7/old.doc", result: '{"requirement":null}',
+	}]);
+	expect(await (await request("/papers")).json()).toMatchObject({
+		data: [{ courseId: 7, submitted: true, submittedAt: "2026-01-02 12:34:56", paper: { version: "v1", pdfReady: true } }],
+	});
+	expect((await request("/courses/7/paper")).status).toBe(200);
+});
