@@ -3,7 +3,7 @@ import { seal, unseal } from "../src/session";
 
 describe("临时会话", () => {
 	const key = crypto.randomUUID();
-	const session = { token: "mock-token", jar: '{"cookies":[]}' };
+	const session = { origin: "https://school.example", token: "mock-token", jar: '{"cookies":[]}' };
 
 	it("每次使用独立随机 IV，密文仅能在对应批次解密", async () => {
 		const ciphertext = await seal(key, "a", session);
