@@ -2,8 +2,9 @@ import { z } from "zod";
 import { processCourse } from "./course";
 import { SyncError, syncError } from "./errors";
 import { Platform } from "./platform";
-import { abortRun, finishTask, loadTask, saveCatalog } from "./repository";
-import type { Task } from "./repository";
+import { discoverPlatforms, platformIds } from "./platforms";
+import { abortPlatform, abortRun, finishTask, loadTask, saveCatalog } from "./repository";
+import type { Catalog, Task } from "./repository";
 import { seal, secretBytes } from "./session";
 
 const messageSchema = z.strictObject({ taskId: z.uuid(), revision: z.int().nonnegative() });
@@ -71,16 +72,32 @@ async function continueTask(
 async function discover(env: Env, task: Task) {
 	if (!task.catalog_ready) {
 		secretBytes(env.SESSION_KEY);
-		const platform = new Platform(env);
-		await platform.login();
-		const courses = await platform.courses();
-		const unique = [...new Map(courses.map((course) => [course.id, course])).values()];
-		await saveCatalog(
-			env.DB,
-			task,
-			unique,
-			await seal(env.SESSION_KEY, task.run_id, await platform.session()),
+		const addresses = await discoverPlatforms();
+		const catalogs = await Promise.all(
+			platformIds.map(async (source): Promise<Catalog> => {
+				try {
+					const origin = addresses[source];
+					if (!origin) {
+						throw new SyncError("INVALID_PLATFORM_URL");
+					}
+					const platform = new Platform(env, origin);
+					await platform.login();
+					const courses = await platform.courses();
+					return {
+						source,
+						courses: [...new Map(courses.map((course) => [course.id, course])).values()],
+						session: await seal(env.SESSION_KEY, task.run_id + ":" + source, {
+							origin, ...await platform.session(),
+						}),
+					};
+				} catch (error) {
+					const { code } = syncError(error);
+					console.warn("Platform discovery failed", { runId: task.run_id, source, code });
+					return { source, error: code };
+				}
+			}),
 		);
+		await saveCatalog(env.DB, task, catalogs);
 	}
 
 	// Retry publication using the original task IDs, even when sendBatch failed ambiguously.
@@ -108,6 +125,7 @@ async function failOrRetry(
 	cursor = task.cursor,
 	writes: Array<D1PreparedStatement> = [],
 ) {
+	console.warn("Sync task failed", { runId: task.run_id, source: task.source, courseId: task.course_id, code: failure.code, attempt: message.attempts });
 	if (!failure.retryable) {
 		const authFailures = [
 			"CREDENTIALS",
@@ -116,8 +134,8 @@ async function failOrRetry(
 			"SESSION_INVALID",
 			"SESSION_KEY_INVALID",
 		];
-		if (failure.code.startsWith("CAPTCHA") || authFailures.includes(failure.code)) {
-			await abortRun(env.DB, task.run_id, failure.code, task);
+		if (task.source && (failure.code.startsWith("CAPTCHA") || authFailures.includes(failure.code))) {
+			await abortPlatform(env.DB, task, failure.code);
 		} else {
 			await finishTask(env.DB, task, failure.code, writes);
 		}
@@ -164,6 +182,9 @@ async function consume(env: Env, message: Message, deadLetter: boolean) {
 			return await failOrRetry(env, task, message, result.failure, result.cursor, result.writes);
 		}
 		if (result.done) {
+			if (result.failed) {
+				console.warn("Material sync failed", { runId: task.run_id, source: task.source, courseId: task.course_id });
+			}
 			return await finishTask(
 				env.DB,
 				task,
