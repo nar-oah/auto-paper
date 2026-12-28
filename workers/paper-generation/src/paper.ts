@@ -123,11 +123,12 @@ export async function handlePaper(
 			});
 		}
 		// A per-version lease covers both individual and batch renders across tabs and isolates.
-		lease = await env.DB.prepare(`UPDATE papers SET generating_version = version, generating_until = unixepoch() + 600
+		lease =
+			await env.DB.prepare(`UPDATE papers SET generating_version = version, generating_until = unixepoch() + 600
 			WHERE course_id = ? AND version = ? AND (generating_version IS NOT version OR generating_until <= unixepoch())
 			RETURNING generating_until`)
-			.bind(courseId, paper.version)
-			.first<number>("generating_until");
+				.bind(courseId, paper.version)
+				.first<number>("generating_until");
 		if (lease === null) {
 			throw new GenerationError("PDF_IN_PROGRESS", "正在生成这份 PDF，请稍后刷新。", 409);
 		}

@@ -253,3 +253,45 @@ it("distinguishes temporarily unavailable R2 from a missing paper", async () => 
 	}
 	expect(render).not.toHaveBeenCalled();
 });
+
+function batchRequest(action: "generate" | "pdf") {
+	return exports.default.fetch(base + action, {
+		method: action === "generate" ? "POST" : "GET",
+		headers: { "X-Confirm-Paper": "v1", "X-Paper-Batch": "1" },
+	});
+}
+
+it("allows only one render per version and never regenerates an existing PDF in a batch", async () => {
+	await seed();
+	render.mockImplementationOnce(async () => {
+		await failure(await batchRequest("generate"), 409, "PDF_IN_PROGRESS");
+		return bytes;
+	});
+	expect((await request("generate")).ok).toBe(true);
+	await failure(await batchRequest("generate"), 409, "PDF_EXISTS");
+	expect(render).toHaveBeenCalledOnce();
+	const pdf = await batchRequest("pdf");
+	expect(new Uint8Array(await pdf.arrayBuffer())).toEqual(bytes);
+	expect((await request("generate")).ok).toBe(true);
+	expect(render).toHaveBeenCalledTimes(2);
+});
+
+it("recovers from an interrupted or failed render and skips courses submitted during the batch", async () => {
+	await seed();
+	await env.DB.prepare(
+		"UPDATE papers SET generating_version = version, generating_until = unixepoch() - 1",
+	).run();
+	render.mockImplementationOnce(async () => {
+		await env.DB.prepare("UPDATE courses SET submitted = 1").run();
+		return bytes;
+	});
+	await failure(await batchRequest("generate"), 409, "COURSE_SUBMITTED");
+	expect(await env.FILES.head(pdfKey)).toBeNull();
+	await failure(await batchRequest("generate"), 409, "COURSE_SUBMITTED");
+	expect(render).toHaveBeenCalledOnce();
+	await env.DB.prepare("UPDATE courses SET submitted = 0").run();
+	expect((await batchRequest("generate")).ok).toBe(true);
+	await env.DB.prepare("UPDATE courses SET submitted = 1").run();
+	await failure(await batchRequest("pdf"), 409, "COURSE_SUBMITTED");
+	expect((await request("pdf")).ok).toBe(true);
+});
