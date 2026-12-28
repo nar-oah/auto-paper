@@ -56,17 +56,19 @@ curl -fsS http://127.0.0.1:8791/analyses
 curl -fsS http://127.0.0.1:8793/papers
 ```
 
-远程 AI 默认关闭。首页的“同步课程”可手动发起全量同步，“刷新数据”只读取已有数据。**真实同步可能启动学校的考试或作业计时。** 仅在确认允许后，按照[真实联调说明](workers/course-sync/README.md#配置与真实联调)准备 Secrets、启用所需的 AI 绑定并运行 `pnpm verify:sync`。日常验证使用 `pnpm test`。
+远程 AI 默认关闭。“手动添加课程”可上传一份 DOC 或 DOCX 并自动安排分析。首页的“同步课程”通过 Microlink 读取学校公布的在线、劳动和公益课程平台地址，手动发起全量同步，“刷新数据”只读取已有数据。**真实同步可能启动学校的考试或作业计时。** 仅在确认允许后，按照[真实联调说明](workers/course-sync/README.md#配置与真实联调)准备 Secrets、启用所需的 AI 绑定并运行 `pnpm verify:sync`。日常验证使用 `pnpm test`。
 
 ## 论文管理与发布
 
-[论文管理 Worker](workers/paper-management/README.md) 使用原有的 `auto-paper-db` 和 `auto-paper-files`，通过 Web 的 `PAPER_MANAGEMENT` 绑定提供服务。PDF 生成和下载使用 `PAPER_GENERATION`，仅允许读取当前论文版本。课程页可下载待编写课程的 `requirements.zip`、上传文件夹或 ZIP、单独管理源文件，并独立记录是否已提交。操作步骤见[课程页说明](apps/web/README.md#论文管理)。
+[论文管理 Worker](workers/paper-management/README.md) 使用原有的 `auto-paper-db` 和 `auto-paper-files`，通过 Web 的 `PAPER_MANAGEMENT` 绑定提供服务。PDF 生成和下载使用 `PAPER_GENERATION`，仅允许读取当前论文版本。课程页可下载待编写课程的 `requirements.zip`、上传文件夹或 ZIP、单独管理源文件，批量生成和下载未提交的 PDF，并独立记录是否已提交。操作步骤见[课程页说明](apps/web/README.md#论文管理)。
 
-现有环境升级时，确认 Cloudflare 账户和数据库后，先检查并应用包含 `0004_paper_management.sql` 的迁移，确认私有字体已就绪，再发布内部 Worker 和 Web。此次 PDF 流程无需新增迁移。无需新增 Secrets、队列或公网路由。
+升级前请等待当前同步和生成任务结束，确认 Cloudflare 账户、数据库与私有字体后，先应用所有待执行的迁移，再发布四个内部 Worker 和 Web。`0005_course_sources.sql` 将已有课程归为 `online`，保留课程 ID 和文件引用。`0006_pdf_generation.sql` 为生成中的论文记录版本和过期时间。无需新增 Secrets、队列或公网路由。
 
 ```sh
 pnpm db:list:remote
 pnpm db:migrate:remote
+pnpm deploy:analysis
+pnpm deploy:sync
 pnpm deploy:paper
 pnpm deploy:generation
 pnpm deploy:web

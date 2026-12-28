@@ -1,17 +1,20 @@
+import { getPublicSuffix } from "tough-cookie";
 import { SyncError } from "./errors";
 import type { Material } from "./platform";
 
 type Extension = "doc" | "docx";
 
-const MAX_FILE_SIZE = 16 * 1024 * 1024;
+export const MAX_FILE_SIZE = 16 * 1024 * 1024;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
-function downloadUrl(value: string, base?: URL): URL {
+function downloadUrl(value: string, origin: string, base?: URL): URL {
+	const domain = getPublicSuffix(new URL(origin).hostname, { ignoreError: true });
 	const url = URL.parse(value, base);
 	if (
 		!url ||
 		url.protocol !== "https:" ||
-		url.host !== "s3.taiskeji.com" ||
+		!domain ||
+		url.host !== "s3." + domain ||
 		url.username ||
 		url.password
 	) {
@@ -32,9 +35,13 @@ function pathSuffix(url: URL) {
 	}
 }
 
-export function wordExtension(fileName: string, uploadPath: string): Extension | null {
+export function wordExtension(
+	fileName: string,
+	uploadPath: string,
+	origin: string,
+): Extension | null {
 	const name = suffix(fileName);
-	const path = pathSuffix(downloadUrl(uploadPath));
+	const path = pathSuffix(downloadUrl(uploadPath, origin));
 	if ((!name && !path) || (name && path && name !== path)) {
 		throw new SyncError("FILE_TYPE_UNKNOWN");
 	}
@@ -78,8 +85,8 @@ async function readFile(response: Response): Promise<Uint8Array> {
 	return bytes.subarray(0, size);
 }
 
-async function download(uploadPath: string, extension: Extension) {
-	let url = downloadUrl(uploadPath);
+async function download(uploadPath: string, extension: Extension, origin: string) {
+	let url = downloadUrl(uploadPath, origin);
 	const signal = AbortSignal.timeout(30_000);
 	for (let redirects = 0; ; redirects++) {
 		const path = pathSuffix(url);
@@ -98,7 +105,7 @@ async function download(uploadPath: string, extension: Extension) {
 			if (!location || redirects >= 2) {
 				throw new SyncError("DOWNLOAD_REDIRECT");
 			}
-			url = downloadUrl(location, url);
+			url = downloadUrl(location, origin, url);
 		} else if (response.status === 408 || response.status === 429 || response.status >= 500) {
 			throw new SyncError("DOWNLOAD_UNAVAILABLE", true);
 		} else {
@@ -121,12 +128,24 @@ export async function storeDocument(
 	nodeId: number,
 	material: Material,
 	extension: Extension,
+	origin: string,
 ) {
-	const bytes = await download(material.uploadPath, extension).catch((error: unknown) => {
+	const bytes = await download(material.uploadPath, extension, origin).catch((error: unknown) => {
 		throw error instanceof SyncError ? error : new SyncError("DOWNLOAD_NETWORK", true);
 	});
+	return saveDocument(bucket, courseId, nodeId, material.id, extension, bytes);
+}
+
+export async function saveDocument(
+	bucket: R2Bucket,
+	courseId: number,
+	nodeId: number,
+	materialId: number,
+	extension: Extension,
+	bytes: Uint8Array,
+) {
 	const { digest, sha256 } = await documentHash(bytes);
-	const key = `requirements/${courseId}/${nodeId}/${material.id}/${sha256}.${extension}`;
+	const key = `requirements/${courseId}/${nodeId}/${materialId}/${sha256}.${extension}`;
 	try {
 		if (!(await bucket.head(key))) {
 			await bucket.put(key, bytes, {

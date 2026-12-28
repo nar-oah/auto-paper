@@ -1,9 +1,11 @@
+import { unzipSync } from 'fflate';
 import { render } from 'svelte/server';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import type { PageServerLoadEvent } from './$types';
 import { load } from './+page.server';
 import Page from './+page.svelte';
 import {
+	batchPdfs,
 	deletePaper,
 	download,
 	downloadPdf,
@@ -88,12 +90,14 @@ it('groups by submission first, with independent paper controls and server-side 
 	expect(body).toMatch(/待编写.*经济学.*待提交.*管理研究.*已提交.*文学/s);
 	expect(body.match(/type="checkbox"/g)).toHaveLength(4);
 	expect(body.match(/type="checkbox"[^>]*checked/g)).toHaveLength(1);
-	expect(body.match(/生成 PDF/g)).toHaveLength(1);
+	expect(body.match(/(?<!批量)生成 PDF/g)).toHaveLength(1);
 	expect(body).not.toContain('重新生成 PDF');
-	expect(body).not.toContain('下载 PDF');
+	expect(body).not.toMatch(/(?<!批量)下载 PDF/);
 	for (const text of [
 		'下载全部需求',
 		'批量上传论文',
+		'批量生成 PDF',
+		'批量下载 PDF',
 		'选择文件夹',
 		'重新上传',
 		'下载源文件',
@@ -109,7 +113,7 @@ it('shows regeneration and download only for the version with a PDF, without sta
 	);
 	const { body } = await page();
 	expect(body).toContain('重新生成 PDF');
-	expect(body).toContain('下载 PDF');
+	expect(body).toMatch(/(?<!批量)下载 PDF/);
 	expect(generation).not.toHaveBeenCalled();
 });
 
@@ -352,4 +356,131 @@ it('passes ZIP bodies and skipped course IDs through without exposing unrelated 
 	const failed = await paperRequest(request, 'requirements.zip');
 	expect(failed.status).toBe(502);
 	expect(await failed.text()).not.toContain('private');
+});
+
+it('paces generation, filters the catalog, deduplicates IDs and continues after errors', async () => {
+	const { courses } = await page();
+	const [submitted, current, other, empty] = courses;
+	const report = vi.fn();
+	browser.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(ok({}));
+	vi.useFakeTimers();
+	try {
+		const running = batchPdfs(
+			[
+				{ ...submitted, paper },
+				current,
+				current,
+				{ ...other, paper: { ...paper, version: 'next' } },
+				empty,
+				{ ...other, id: 5, paperReady: false, paper },
+				{ ...other, id: 6, paper: { ...paper, pdfReady: true } }
+			],
+			'generate',
+			report
+		);
+		await vi.advanceTimersByTimeAsync(19_999);
+		expect(browser).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(await running).toBe(true);
+		expect(browser.mock.calls).toEqual([
+			[
+				'/courses/2/generate',
+				{ method: 'POST', headers: { 'X-Confirm-Paper': 'old', 'X-Paper-Batch': '1' } }
+			],
+			[
+				'/courses/3/generate',
+				{ method: 'POST', headers: { 'X-Confirm-Paper': 'next', 'X-Paper-Batch': '1' } }
+			]
+		]);
+		expect(report).toHaveBeenCalledWith(
+			expect.stringContaining('1/2'),
+			expect.stringContaining('管理学（ID 2）')
+		);
+		expect(report).toHaveBeenLastCalledWith(expect.stringContaining('成功 1 份，失败或跳过 1 份'));
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it('archives only successfully downloaded unsubmitted PDFs with the individual download names', async () => {
+	const { courses } = await page();
+	const ready = { ...paper, pdfReady: true };
+	const link = { click: vi.fn(), download: '', href: '' };
+	vi.stubGlobal('document', { createElement: () => link });
+	const create = vi.spyOn(URL, 'createObjectURL');
+	const report = vi.fn();
+	const pdf = (id: number) =>
+		new Response('%PDF-' + id, { headers: { 'Content-Type': 'application/pdf' } });
+	try {
+		browser
+			.mockResolvedValueOnce(pdf(3))
+			.mockResolvedValueOnce(
+				Response.json({ error: { message: '课程已提交，已跳过。' } }, { status: 409 })
+			)
+			.mockResolvedValueOnce(pdf(5));
+		const [submitted, waiting, third, fourth] = courses;
+		expect(
+			await batchPdfs(
+				[
+					{ ...submitted, paper: ready },
+					waiting,
+					{ ...third, paper: ready },
+					{ ...fourth, paper: ready },
+					{ ...third, id: 5, paper: ready }
+				],
+				'pdf',
+				report
+			)
+		).toBe(true);
+		expect(browser.mock.calls.map(([url]) => url)).toEqual([
+			'/courses/3/pdf',
+			'/courses/4/pdf',
+			'/courses/5/pdf'
+		]);
+		expect(link.click).toHaveBeenCalledOnce();
+		expect(link.download).toBe('papers.zip');
+		const blob = create.mock.calls[0][0] as Blob;
+		expect(blob.type).toBe('application/zip');
+		const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+		expect(files).toEqual({
+			'paper-3.pdf': new TextEncoder().encode('%PDF-3'),
+			'paper-5.pdf': new TextEncoder().encode('%PDF-5')
+		});
+		expect(report).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.stringContaining('数学（ID 4）：课程已提交')
+		);
+		expect(report).toHaveBeenLastCalledWith(expect.stringContaining('成功 2 份，失败或跳过 1 份'));
+	} finally {
+		vi.restoreAllMocks();
+		vi.stubGlobal('document', undefined);
+	}
+});
+
+it('explains an empty batch without making requests or creating an empty ZIP', async () => {
+	const { courses } = await page();
+	const report = vi.fn();
+	expect(await batchPdfs(courses, 'pdf', report)).toBe(false);
+	expect(report).toHaveBeenLastCalledWith(expect.stringContaining('暂无可下载'));
+	expect(
+		await batchPdfs(
+			courses.filter((c) => !c.paper),
+			'generate',
+			report
+		)
+	).toBe(false);
+	expect(report).toHaveBeenLastCalledWith(expect.stringContaining('暂无可生成'));
+	expect(browser).not.toHaveBeenCalled();
+});
+
+it('forwards batch safeguards to the generation worker on both PDF routes', async () => {
+	for (const action of ['generate', 'pdf'] as const) {
+		generation.mockResolvedValueOnce(ok({}));
+		const request = new Request('https://web/courses/2/' + action, {
+			method: action === 'generate' ? 'POST' : 'GET',
+			headers: { Origin: 'https://web', 'X-Confirm-Paper': 'old', 'X-Paper-Batch': '1' }
+		});
+		await paperRequest(request, action, '2');
+		expect(new Headers(generation.mock.lastCall?.[1]?.headers).get('X-Paper-Batch')).toBe('1');
+	}
 });

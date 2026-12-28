@@ -138,6 +138,19 @@ it("requires an exact confirmation, removes retired files, and preserves submiss
 	expect(await env.DB.prepare("SELECT submitted FROM courses").first("submitted")).toBe(1);
 });
 
+it("keeps manual Markdown uploads, downloads and deletion independent of platform catalogs", async () => {
+	await env.DB.prepare(
+		"UPDATE courses SET source = 'manual', last_run_id = 'manual' WHERE id = 1",
+	).run();
+	const version = await create();
+	await env.DB.prepare(
+		"INSERT INTO sync_runs (id, status, catalog_ready) VALUES ('next', 'succeeded', 1)",
+	).run();
+	expect((await exports.default.fetch(url)).status).toBe(200);
+	expect((await remove(version)).status).toBe(200);
+	expect(await current()).toBeNull();
+});
+
 it("rejects an old course even if it still owns a paper", async () => {
 	const version = await create();
 	await env.DB.prepare(

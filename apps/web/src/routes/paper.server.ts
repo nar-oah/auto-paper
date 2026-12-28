@@ -46,7 +46,9 @@ export async function paperRequest(
 	const path = resource === 'requirements.zip' ? '/requirements.zip' : `/courses/${id}/${resource}`;
 	const generation = resource === 'generate' || resource === 'pdf';
 	const headers = new Headers();
-	for (const name of generation ? ['X-Confirm-Paper'] : ['Content-Type', 'X-Confirm-Paper']) {
+	for (const name of generation
+		? ['X-Confirm-Paper', 'X-Paper-Batch']
+		: ['Content-Type', 'X-Confirm-Paper']) {
 		const value = request.headers.get(name);
 		if (value) headers.set(name, value);
 	}

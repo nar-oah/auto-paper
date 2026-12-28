@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { storeDocument, wordExtension } from "../src/documents";
 
+const platform = "https://canvards.taiskeji.com";
 const origin = "https://s3.taiskeji.com";
 const material = {
 	id: 3,
@@ -9,11 +10,17 @@ const material = {
 	fileName: "封面.doc",
 	uploadPath: origin + "/upfiles/sample.doc",
 };
-const save = () => storeDocument(env.FILES, 1, 2, material, "doc");
+const save = () => storeDocument(env.FILES, 1, 2, material, "doc", platform);
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Word candidates", () => {
+	it("limits attachments to the storage host of the discovered platform", () => {
+		const other = "https://school.new-site.edu.cn";
+		expect(wordExtension("a.doc", "https://s3.new-site.edu.cn/a.doc", other)).toBe("doc");
+		expect(() => wordExtension("a.doc", origin + "/a.doc", other)).toThrow("UNSAFE_DOWNLOAD_URL");
+	});
+
 	it.each([
 		["报告.DOC", "/one.DoC", "doc"],
 		["封面.docx", "/get?id=42", "docx"],
@@ -23,7 +30,7 @@ describe("Word candidates", () => {
 		["视频", "/sample.mp4", null],
 		["讲义.doc.pdf", "/sample.pdf", null],
 	])("compares %s with %s", (name, path, expected) => {
-		expect(wordExtension(name, origin + path)).toBe(expected);
+		expect(wordExtension(name, origin + path, platform)).toBe(expected);
 	});
 
 	it.each([
@@ -32,7 +39,7 @@ describe("Word candidates", () => {
 		["课件.pdf", "/sample.doc"],
 		["文档.docx", "/sample.mp4"],
 	])("reports ambiguous %s with %s", (name, path) => {
-		expect(() => wordExtension(name, origin + path)).toThrow("FILE_TYPE_UNKNOWN");
+		expect(() => wordExtension(name, origin + path, platform)).toThrow("FILE_TYPE_UNKNOWN");
 	});
 
 	it.each([
@@ -44,7 +51,7 @@ describe("Word candidates", () => {
 		"/a.doc",
 		origin + "/bad%zz.doc",
 	])("blocks unsafe URL %s", (url) => {
-		expect(() => wordExtension("a.doc", url)).toThrow("UNSAFE_DOWNLOAD_URL");
+		expect(() => wordExtension("a.doc", url, platform)).toThrow("UNSAFE_DOWNLOAD_URL");
 	});
 });
 
@@ -87,7 +94,7 @@ describe("private document downloads", () => {
 		}
 	});
 
-	it.each(["//evil.invalid/file.doc", "/other.pdf"])(
+	it.each(["//evil.invalid/file.doc", "//s3.other.org/file.doc", "/other.pdf"])(
 		"stops before requesting redirect %s",
 		async (location) => {
 			const get = vi

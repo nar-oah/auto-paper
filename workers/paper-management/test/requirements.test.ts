@@ -188,3 +188,38 @@ it("reserves portable, unique Markdown and directory names and preserves course 
 		}
 	}
 });
+
+it("keeps manual and unchanged platform courses usable after a partial sync", async () => {
+	await env.DB.batch([
+		env.DB.prepare(`INSERT INTO sync_runs (id,status,catalog_ready,catalog_sources)
+			VALUES ('run','succeeded',1,'["online","labor"]'),('next','partial',1,'["labor"]')`),
+		env.DB.prepare(`INSERT INTO courses (id,name,source,remote_id,last_run_id) VALUES
+			(1,'在线','online',1,'run'),(2,'劳动','labor',1,'next'),
+			(3,'手动','manual',NULL,'manual'),(4,'旧劳动','labor',2,'run')`),
+	]);
+	for (const id of [1, 2, 3, 4]) {
+		await source(id, "material");
+	}
+	await env.DB.prepare(`UPDATE materials SET last_run_id =
+		(SELECT last_run_id FROM courses WHERE id = materials.course_id)`).run();
+	const service = "https://paper-management";
+	expect(await (await exports.default.fetch(service + "/papers")).json()).toMatchObject({
+		data: [{ courseId: 1 }, { courseId: 2 }, { courseId: 3 }],
+	});
+	const files = await zip(await download());
+	expect(JSON.parse(files["manifest.json"])).toEqual({
+		courses: [
+			{ courseId: 1, fileName: "在线.md" },
+			{ courseId: 2, fileName: "劳动.md" },
+			{ courseId: 3, fileName: "手动.md" },
+		],
+	});
+	for (const id of [1, 2, 3]) {
+		const response = await exports.default.fetch(service + "/courses/" + id + "/submission", {
+			method: "POST",
+			body: JSON.stringify({ submitted: true }),
+		});
+		expect(await response.json()).toMatchObject({ data: { courseId: id, submitted: true } });
+	}
+	expect((await download()).status).toBe(409);
+});

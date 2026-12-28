@@ -24,7 +24,8 @@ describe("internal API", () => {
 		}
 		expect((await request("/unknown")).status).toBe(404);
 		expect((await request("/sync")).headers.get("Allow")).toBe("POST");
-		expect((await request("/courses", "POST")).status).toBe(405);
+		expect((await request("/courses", "POST")).status).toBe(400);
+		expect((await request("/courses", "DELETE")).headers.get("Allow")).toBe("GET, POST");
 		expect((await request(`/sync/${crypto.randomUUID()}/errors`)).status).toBe(404);
 	});
 

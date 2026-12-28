@@ -7,6 +7,8 @@ import { renderHtml } from "./html";
 
 type Paper = {
 	courseName: string;
+	submitted: number;
+	generatingUntil: number | null;
 	version: string;
 	fileName: string;
 	markdownKey: string;
@@ -19,7 +21,8 @@ function conflict() {
 
 async function current(db: D1Database, courseId: number) {
 	return db
-		.prepare(`SELECT c.name AS courseName, p.version, p.file_name AS fileName,
+		.prepare(`SELECT c.name AS courseName, c.submitted, p.generating_until AS generatingUntil,
+		p.version, p.file_name AS fileName,
 		p.markdown_key AS markdownKey, p.assets FROM courses c JOIN papers p ON p.course_id = c.id
 		WHERE c.id = ? AND c.last_run_id = ${currentCatalog}`)
 		.bind(courseId)
@@ -77,9 +80,17 @@ export async function handlePaper(
 	if (expected !== null && expected !== paper.version) {
 		throw conflict();
 	}
+	const batch = request.headers.get("X-Paper-Batch") === "1";
+	const checkSubmission = (currentPaper: Paper) => {
+		if (batch && currentPaper.submitted) {
+			throw new GenerationError("COURSE_SUBMITTED", "课程已提交，已跳过。", 409);
+		}
+	};
+	checkSubmission(paper);
 	const key = pdfKey(courseId, paper.version);
+	let lease: number | null = null;
 	let published = false;
-	const checkVersion = async () => {
+	const checkVersion = async (expectedLease?: number) => {
 		// A concurrent upload can retire the source during a read, print or R2 write.
 		const latest = await current(env.DB, courseId);
 		if (latest?.version !== paper.version || latest.courseName !== paper.courseName) {
@@ -87,6 +98,12 @@ export async function handlePaper(
 				await env.FILES.delete(key).catch(() => undefined);
 			}
 			throw conflict();
+		}
+		if (expectedLease !== undefined && latest.generatingUntil !== expectedLease) {
+			throw conflict();
+		}
+		if (!published) {
+			checkSubmission(latest);
 		}
 	};
 	try {
@@ -105,10 +122,23 @@ export async function handlePaper(
 				},
 			});
 		}
+		// A per-version lease covers both individual and batch renders across tabs and isolates.
+		lease =
+			await env.DB.prepare(`UPDATE papers SET generating_version = version, generating_until = unixepoch() + 600
+			WHERE course_id = ? AND version = ? AND (generating_version IS NOT version OR generating_until <= unixepoch())
+			RETURNING generating_until`)
+				.bind(courseId, paper.version)
+				.first<number>("generating_until");
+		if (lease === null) {
+			throw new GenerationError("PDF_IN_PROGRESS", "正在生成这份 PDF，请稍后刷新。", 409);
+		}
+		if (batch && (await env.FILES.head(key).catch(readFailed))) {
+			throw new GenerationError("PDF_EXISTS", "当前版本已有 PDF，已跳过。", 409);
+		}
 		const { images, html } = await readPaper(env.FILES, courseId, paper);
 		const resources = ctx.exports.PaperResources({ props: { images } });
 		const bytes = await renderPdf(env.BROWSER, resources, html);
-		await checkVersion();
+		await checkVersion(lease);
 		const saved = await env.FILES.put(key, bytes, {
 			httpMetadata: { contentType: "application/pdf" },
 		}).catch(() => null);
@@ -121,6 +151,12 @@ export async function handlePaper(
 			{ headers: { "Cache-Control": "no-store" } },
 		);
 	} finally {
+		if (lease !== null) {
+			await env.DB.prepare(`UPDATE papers SET generating_version = NULL, generating_until = NULL
+				WHERE course_id = ? AND generating_version = ? AND generating_until = ?`)
+				.bind(courseId, paper.version, lease)
+				.run();
+		}
 		await checkVersion();
 	}
 }

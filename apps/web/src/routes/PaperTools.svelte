@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import {
+		batchPdfs,
 		deletePaper,
 		download,
 		downloadPdf,
@@ -29,6 +30,8 @@
 	let results = $state<UploadResult[]>([]);
 	let error = $state('');
 	let skipped = $state('');
+	let batchMessage = $state('');
+	let batchErrors = $state<string[]>([]);
 	let ready = $derived(courses.every((course) => course.paperReady));
 
 	function choose(course?: Course) {
@@ -39,10 +42,12 @@
 	}
 
 	async function perform(operation: () => Promise<boolean>) {
-		if (busy) return false;
+		if (busy || pending) return false;
 		pending = true;
 		error = '';
 		skipped = '';
+		batchMessage = '';
+		batchErrors = [];
 		try {
 			if (await operation()) {
 				await refreshAll();
@@ -63,6 +68,15 @@
 		if (!files.length || busy) return;
 		results = [];
 		void perform(() => uploadPapers(files, courses, target, (result) => results.push(result)));
+	}
+
+	function batch(action: 'generate' | 'pdf') {
+		return perform(() =>
+			batchPdfs(courses, action, (message, failure) => {
+				batchMessage = message;
+				if (failure) batchErrors.push(failure);
+			})
+		);
 	}
 
 	async function save(course?: Course) {
@@ -106,12 +120,38 @@
 	>
 		批量上传论文
 	</button>
-	<span class="text-sm text-slate-600">只处理未提交且未上传论文的课程</span>
+	<button
+		type="button"
+		class="cursor-pointer rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm text-blue-700 font-medium leading-5 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
+		disabled={busy || !ready}
+		onclick={() => batch('generate')}
+	>
+		批量生成 PDF
+	</button>
+	<button
+		type="button"
+		class="cursor-pointer rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm text-blue-700 font-medium leading-5 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
+		disabled={busy || !ready}
+		onclick={() => batch('pdf')}
+	>
+		批量下载 PDF
+	</button>
+	<span class="text-sm text-slate-600">批量操作仅处理未提交的课程，上传和生成均跳过已有文件。</span>
 	<div class="w-full text-sm leading-6 empty:hidden" aria-live="polite">
 		{#if !ready}
 			<div class="text-red-700">
 				论文和提交状态加载不完整，请刷新后再操作。课程资料与分析仍可使用。
 			</div>
+		{/if}
+		{#if batchMessage}
+			<div class="text-blue-700">{batchMessage}</div>
+		{/if}
+		{#if batchErrors.length}
+			<ul class="m-0 max-h-48 list-none overflow-auto p-0 text-red-700 [overflow-wrap:anywhere]">
+				{#each batchErrors as failure, index (index)}
+					<li>{failure}</li>
+				{/each}
+			</ul>
 		{/if}
 		{#if skipped}
 			<div class="text-amber-800">{skipped}</div>

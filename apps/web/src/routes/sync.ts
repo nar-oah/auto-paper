@@ -1,6 +1,9 @@
 import type { PageData } from './$types';
 
-export function isSyncing(latest: PageData['latest'], previous: boolean) {
+export function isSyncing(
+	latest: Pick<NonNullable<PageData['latest']>, 'status' | 'time'> | null,
+	previous: boolean
+) {
 	const status = latest?.status;
 	if (status === 'running') return true;
 	if (status === 'succeeded' || status === 'partial' || status === 'failed') return false;

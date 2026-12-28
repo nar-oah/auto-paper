@@ -27,14 +27,24 @@ async function sync() {
 
 export const actions = { sync, reanalyze } satisfies Actions;
 
+const sourceNames = {
+	online: '在线课程',
+	labor: '劳动课程',
+	publicWelfare: '公益课程',
+	manual: '手动添加'
+} as const;
+
 type SyncRun = {
 	status: 'running' | 'succeeded' | 'partial' | 'failed';
 	startedAt: string;
 	finishedAt: string | null;
+	error: string | null;
+	platformErrors: { source: Exclude<keyof typeof sourceNames, 'manual'>; code: string }[];
 };
 
 type Course = {
 	id: number;
+	source: keyof typeof sourceNames;
 	name: string;
 	updatedAt: string;
 	syncStatus: 'queued' | 'running' | 'succeeded' | 'failed' | null;
@@ -86,7 +96,21 @@ function formatTime(timestamp: string) {
 async function latestSync() {
 	const run = await get<SyncRun>('/sync/latest');
 	if (!run) return { status: 'queued' as const, time: null };
-	return { status: run.status, time: formatTime(run.finishedAt ?? run.startedAt) };
+	const issues = (run.platformErrors ?? []).map(({ source, code }) => {
+		const platform = sourceNames[source] + '平台';
+		if (code === 'INVALID_PLATFORM_URL') return `${platform}地址缺失或无效，已保留原有课程。`;
+		if (code === 'CREDENTIALS' || code === 'LOGIN_UNKNOWN' || code.startsWith('CAPTCHA'))
+			return `${platform}登录失败（${code}），请检查凭据或验证码服务。`;
+		return `${platform}同步未完成（${code}），请稍后重新同步。`;
+	});
+	if (!issues.length && run.error) {
+		issues.push(
+			run.error === 'PLATFORM_DISCOVERY'
+				? '无法通过 Microlink 获取学校公布的平台地址，已保留原有课程，请稍后重新同步。'
+				: `课程同步未完成（${run.error}），请稍后重试。`
+		);
+	}
+	return { status: run.status, time: formatTime(run.finishedAt ?? run.startedAt), issues };
 }
 
 type Analyses = Awaited<ReturnType<typeof loadAnalyses>>['byFile'];
@@ -130,6 +154,8 @@ async function loadCourse(
 	return {
 		id: course.id,
 		name: course.name,
+		source: course.source,
+		sourceName: sourceNames[course.source],
 		paperReady: !!state,
 		submitted: state?.submitted ?? false,
 		submittedAt: state?.submittedAt ? formatTime(state.submittedAt) : null,

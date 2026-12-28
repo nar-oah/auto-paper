@@ -1,5 +1,6 @@
 import { currentCatalog } from "@auto-paper/analysis-schedule/current";
 import { z } from "zod";
+import { addManualCourse } from "./manual";
 import { expireStaleSync, startSync } from "./sync";
 
 const runId = z.uuid().toLowerCase();
@@ -28,35 +29,46 @@ function failure(status: number, code: string, details: { id?: string } = {}, al
 }
 
 async function syncStatus(db: D1Database, id: string, errors: boolean) {
-	if (id === "latest" && !errors) {
-		await expireStaleSync(db);
-		const latest = await db.prepare(`${runSummary} ORDER BY rowid DESC LIMIT 1`).first();
-		return latest ? success(latest) : failure(404, "RUN_NOT_FOUND");
-	}
+	const latest = id === "latest" && !errors;
 	const parsed = runId.safeParse(id);
-	if (!parsed.success) {
+	if (latest) {
+		await expireStaleSync(db);
+	} else if (!parsed.success) {
 		return failure(400, "INVALID_RUN_ID");
 	}
-	const run = await db.prepare(`${runSummary} WHERE id = ?`).bind(parsed.data).first();
+	const query = latest
+		? db.prepare(`${runSummary} WHERE id != 'manual' ORDER BY rowid DESC LIMIT 1`)
+		: db.prepare(`${runSummary} WHERE id = ?`).bind(parsed.data);
+	const run = await query.first<{ id: string; error: string | null }>();
 	if (!run) {
 		return failure(404, "RUN_NOT_FOUND");
 	}
 	if (!errors) {
-		return success(run);
+		if (!run.error) {
+			return success({ ...run, platformErrors: [] });
+		}
+		const { results } = await db
+			.prepare(`
+			SELECT source, code FROM sync_errors WHERE run_id = ? AND source IS NOT NULL AND node_id IS NULL
+			GROUP BY source, code ORDER BY min(rowid)
+		`)
+			.bind(run.id)
+			.all();
+		return success({ ...run, platformErrors: results });
 	}
 
 	const rows = await db
-		.prepare(`SELECT task_id AS taskId, course_id AS courseId, node_id AS nodeId,
+		.prepare(`SELECT task_id AS taskId, course_id AS courseId, source, node_id AS nodeId,
 		material_id AS materialId, kind, code, created_at AS createdAt FROM sync_errors WHERE run_id = ? ORDER BY rowid`)
-		.bind(parsed.data)
+		.bind(run.id)
 		.all();
 	return success(rows.results);
 }
 
 async function courses(db: D1Database) {
 	const rows = await db
-		.prepare(`SELECT c.id, c.name, c.last_run_id AS lastRunId, c.updated_at AS updatedAt,
-		t.status AS syncStatus, (SELECT count(*) FROM materials m
+		.prepare(`SELECT c.id, c.name, c.source, c.last_run_id AS lastRunId, c.updated_at AS updatedAt,
+		CASE WHEN c.source = 'manual' THEN 'succeeded' ELSE t.status END AS syncStatus, (SELECT count(*) FROM materials m
 			WHERE m.course_id = c.id AND m.last_run_id = c.last_run_id) AS candidateCount
 		FROM courses c LEFT JOIN sync_tasks t ON t.course_id = c.id AND t.run_id = c.last_run_id AND t.type = 'course'
 		WHERE c.last_run_id = ${currentCatalog} ORDER BY c.id`)
@@ -144,8 +156,11 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 		if (!sync && !course && path !== "/courses") {
 			return failure(404, "NOT_FOUND");
 		}
+		if (path === "/courses" && request.method === "POST") {
+			return await addManualCourse(request, env);
+		}
 		if (request.method !== "GET") {
-			return failure(405, "METHOD_NOT_ALLOWED", {}, "GET");
+			return failure(405, "METHOD_NOT_ALLOWED", {}, path === "/courses" ? "GET, POST" : "GET");
 		}
 
 		if (sync) {

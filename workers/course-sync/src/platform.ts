@@ -4,7 +4,6 @@ import { assessmentPath, readPage } from "./assessment";
 import type { Assessment, AssessmentKind } from "./assessment";
 import { SyncError } from "./errors";
 
-const BASE_URL = "https://canvards.taiskeji.com";
 const integer = z
 	.union([z.number(), z.string().regex(/^\d+$/).transform(Number)])
 	.pipe(z.int().nonnegative());
@@ -158,6 +157,7 @@ export class Platform {
 
 	constructor(
 		private readonly env: Env,
+		readonly origin: string,
 		session?: Session,
 	) {
 		this.jar = session ? CookieJar.deserializeSync(session.jar) : new CookieJar();
@@ -176,7 +176,7 @@ export class Platform {
 		fields?: Record<string, string> | string,
 		headers: Record<string, string> = {},
 	): Promise<Response> {
-		const url = BASE_URL + path;
+		const url = this.origin + path;
 		const cookie = this.jar.getCookieStringSync(url);
 		let body: FormData | string | undefined;
 		if (typeof fields === "string") {
@@ -290,7 +290,7 @@ export class Platform {
 				username,
 				password,
 				code,
-				redirect: BASE_URL,
+				redirect: this.origin,
 			});
 			const login = await json(response).catch((error: unknown) => {
 				if (!response.ok && error instanceof SyncError && error.code === "INVALID_RESPONSE") {
@@ -299,7 +299,7 @@ export class Platform {
 				throw error;
 			});
 			const { redirect, msg } = parse(envelope, login);
-			const token = redirect && URL.parse(redirect, BASE_URL)?.searchParams.get("token");
+			const token = redirect && URL.parse(redirect, this.origin)?.searchParams.get("token");
 			if (response.ok && token) {
 				this.token = token;
 				return;
@@ -333,11 +333,13 @@ export class Platform {
 		const data = await json(response);
 		const { result, msg, status, _code } = checkResponse(data);
 		if (
-			(path === "/api/node/exam.json" || path === "/api/node/work.json") &&
-			((status !== undefined && status !== true) ||
-				(_code !== undefined && _code !== 0 && _code !== "0"))
+			(status !== undefined && status !== true) ||
+			(_code !== undefined && _code !== 0 && _code !== "0")
 		) {
-			if (/未开始|未开放|未到.*时间/.test(msg ?? "")) {
+			if (
+				(path === "/api/node/exam.json" || path === "/api/node/work.json") &&
+				/未开始|未开放|未到.*时间/.test(msg ?? "")
+			) {
 				throw new SyncError("ASSESSMENT_NOT_OPEN");
 			}
 			throw new SyncError("INVALID_RESPONSE");
@@ -408,7 +410,7 @@ export class Platform {
 				throw new SyncError("INVALID_RESPONSE");
 			}
 			// The link contains the paper ID, distinct from the row ID, and may also contain a token.
-			const ref = item.url ? URL.parse(item.url, BASE_URL)?.searchParams.get(kind + "Id") : null;
+			const ref = item.url ? URL.parse(item.url, this.origin)?.searchParams.get(kind + "Id") : null;
 			return {
 				id: item.id,
 				name: item.title,
@@ -434,7 +436,7 @@ export class Platform {
 		if (!task.assessmentId) {
 			throw new SyncError("INVALID_RESPONSE");
 		}
-		const entry = new URL("/api/" + task.kind + ".json", BASE_URL);
+		const entry = new URL("/api/" + task.kind + ".json", this.origin);
 		entry.searchParams.set("nodeId", String(task.nodeId));
 		entry.searchParams.set(task.kind + "Id", String(task.assessmentId));
 		entry.searchParams.set("token", this.token);
