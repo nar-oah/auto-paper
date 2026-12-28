@@ -16,7 +16,7 @@ const { sync, analysis } = vi.hoisted(() => {
 afterAll(() => vi.unstubAllGlobals());
 afterEach(() => vi.resetAllMocks());
 
-async function renderPage(status: string | null | Error, form: ActionData = null) {
+async function renderPage(status: string | null | Error, form: ActionData = null, details = {}) {
 	sync.mockImplementation((url) => {
 		if (url === 'https://course-sync/courses')
 			return Promise.resolve(Response.json({ ok: true, data: [] }));
@@ -24,7 +24,10 @@ async function renderPage(status: string | null | Error, form: ActionData = null
 		if (status instanceof Error) return Promise.reject(status);
 		return Promise.resolve(
 			status
-				? Response.json({ ok: true, data: { status, startedAt: '2026-01-01 00:00:00' } })
+				? Response.json({
+						ok: true,
+						data: { status, startedAt: '2026-01-01 00:00:00', ...details }
+					})
 				: Response.json({ ok: false, error: { code: 'RUN_NOT_FOUND' } }, { status: 404 })
 		);
 	});
@@ -43,6 +46,7 @@ it('allows a first sync and only reads data on page refresh', async () => {
 	expect(body).not.toMatch(disabledSyncButton);
 	expect(body).not.toContain('自动刷新');
 	expect(body).toContain('刷新数据');
+	expect(body).toContain('手动添加课程');
 	expect(sync.mock.calls).toEqual([
 		['https://course-sync/courses'],
 		['https://course-sync/sync/latest']
@@ -125,4 +129,22 @@ it.each([
 	expect(body).not.toContain('private');
 	expect(body).not.toMatch(disabledSyncButton);
 	expect(body).not.toContain('自动刷新');
+});
+
+it('shows actionable discovery and per-platform sync failures after a refresh', async () => {
+	const failed = await renderPage('failed', null, { error: 'PLATFORM_DISCOVERY' });
+	expect(failed).toContain('无法通过 Microlink 获取学校公布的平台地址');
+	expect(failed).toContain('已保留原有课程');
+	const partial = await renderPage('partial', null, {
+		error: 'PLATFORM_FAILURES',
+		platformErrors: [
+			{ source: 'labor', code: 'INVALID_PLATFORM_URL' },
+			{ source: 'publicWelfare', code: 'CREDENTIALS' },
+			{ source: 'online', code: 'NETWORK' }
+		]
+	});
+	expect(partial).toContain('劳动课程平台地址缺失或无效');
+	expect(partial).toContain('公益课程平台登录失败');
+	expect(partial).toContain('在线课程平台同步未完成（NETWORK）');
+	expect(partial).not.toMatch(disabledSyncButton);
 });

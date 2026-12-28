@@ -567,3 +567,23 @@ it("identifies the missing D1 migration on both reads and submissions without re
 	);
 	expect(s.sendBatch).not.toHaveBeenCalled();
 });
+
+it("finishes analysis for manual and retained platform files after another platform syncs", async () => {
+	await env.DB.prepare(
+		"INSERT INTO courses (id, name, source, last_run_id) VALUES (2, '手动课', 'manual', 'manual')",
+	).run();
+	await material(docx);
+	await material(doc, 3, 2);
+	await env.DB.prepare("UPDATE materials SET last_run_id = 'manual' WHERE course_id = 2").run();
+	const s = simulation();
+	expect((await s.schedule()).queued).toBe(2);
+	await env.DB.prepare(
+		`INSERT INTO sync_runs (id, status, catalog_ready, catalog_sources) VALUES ('later', 'partial', 1, '["labor"]')`,
+	).run();
+	expect(await s.deliver()).toEqual([]);
+	expect(await s.deliver()).toEqual([]);
+	expect(await s.list()).toMatchObject([
+		{ courseId: 1, status: "succeeded", requirement },
+		{ courseId: 2, status: "succeeded", requirement },
+	]);
+});
