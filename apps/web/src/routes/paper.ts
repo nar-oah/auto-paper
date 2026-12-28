@@ -125,6 +125,27 @@ export async function downloadPdf(course: Course) {
 	saveFile(await response.blob(), pdfName(course));
 }
 
+// Append each complete PDF without keeping all the input buffers and a second ZIP buffer in memory.
+async function pdfArchive() {
+	const { Zip, ZipPassThrough } = await import('fflate');
+	const parts: Blob[] = [];
+	const archive = new Zip((error, chunk) => {
+		if (error) throw error;
+		parts.push(new Blob([chunk]));
+	});
+	return {
+		add(course: Course, bytes: ArrayBuffer) {
+			const entry = new ZipPassThrough(pdfName(course));
+			archive.add(entry);
+			entry.push(new Uint8Array(bytes), true);
+		},
+		save() {
+			archive.end();
+			saveFile(new Blob(parts, { type: 'application/zip' }), 'papers.zip');
+		}
+	};
+}
+
 export async function batchPdfs(
 	courses: Course[],
 	action: 'generate' | 'pdf',
@@ -142,8 +163,7 @@ export async function batchPdfs(
 		return false;
 	}
 
-	const files: Record<string, Uint8Array> = {};
-	let nextStart = 0;
+	const archive = generate ? null : await pdfArchive();
 	let completed = 0;
 	let succeeded = 0;
 	const progress = () =>
@@ -153,15 +173,13 @@ export async function batchPdfs(
 	for (const course of targets.values()) {
 		let error;
 		try {
-			if (generate) {
-				// Browser Run Free allows one browser launch every 20 seconds.
-				const wait = nextStart - Date.now();
-				if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-				nextStart = Date.now() + 20_000;
-				await generatePdf(course, true);
-			} else {
+			if (archive) {
 				const response = await fetchPdf(course, true);
-				files[pdfName(course)] = new Uint8Array(await response.arrayBuffer());
+				archive.add(course, await response.arrayBuffer());
+			} else {
+				// Browser Run Free allows one browser launch every 20 seconds.
+				if (completed) await new Promise((done) => setTimeout(done, 20_000));
+				await generatePdf(course, true);
 			}
 			succeeded++;
 		} catch (e) {
@@ -170,11 +188,7 @@ export async function batchPdfs(
 		completed++;
 		report(progress(), error);
 	}
-	if (!generate && succeeded) {
-		const { zipSync } = await import('fflate');
-		const archive = zipSync(files, { level: 0 });
-		saveFile(new Blob([archive], { type: 'application/zip' }), 'papers.zip');
-	}
+	if (succeeded) archive?.save();
 	report(`批量${verb} PDF 完成，成功 ${succeeded} 份，失败或跳过 ${completed - succeeded} 份。`);
 	return true;
 }
