@@ -72,9 +72,11 @@
 		</div>
 		<div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
 			<h2 class="m-0 text-lg font-semibold leading-6">{course.name}</h2>
-			<p class="mb-0 mt-1 text-xs text-slate-500 leading-4">课程 ID {course.id}</p>
+			<p class="mb-0 mt-1 text-xs text-slate-500 leading-4">{course.sourceName} · 课程 ID {course.id}</p>
 		</div>
-		<SyncStatus status={course.syncStatus} />
+		{#if course.source !== 'manual'}
+			<SyncStatus status={course.syncStatus} />
+		{/if}
 	</header>
 	{#if course.paperReady}
 		<div class="mx-5 mb-4 rounded-xl bg-slate-50 px-3.5 py-3 text-sm leading-5 sm:mx-6">
