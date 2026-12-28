@@ -136,7 +136,7 @@
 	>
 		批量下载 PDF
 	</button>
-	<span class="text-sm text-slate-600">仅处理未提交的课程，跳过已上传的论文和已生成的 PDF</span>
+	<span class="text-sm text-slate-600">批量操作仅处理未提交的课程，上传和生成均跳过已有文件。</span>
 	<div class="w-full text-sm leading-6 empty:hidden" aria-live="polite">
 		{#if !ready}
 			<div class="text-red-700">
