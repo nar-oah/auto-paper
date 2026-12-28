@@ -9,7 +9,9 @@
 | `POST /courses/:id/generate` | 生成或重新生成当前版本，成功返回 `{"ok":true,"data":{"courseId":11,"version":"…"}}` |
 | `GET /courses/:id/pdf`       | 流式下载 `paper-{id}.pdf`，返回 `application/pdf`、`private, no-store`              |
 
-课程页为两个请求携带 `X-Confirm-Paper`，取值为 [论文管理](../paper-management/README.md) 返回的当前版本。只处理最近一次已发布课程目录中的论文。上传和打印都使用 [paper-source](../../packages/paper-source/markdown.ts)，按要求包内的 AGENTS.md 校验。课程名称取自 D1，封面和正文标题取自同一个 H1。学年按上海时间 9 月开始，2 月至 8 月为第二学期。
+课程页为两个请求携带 `X-Confirm-Paper`，取值为 [论文管理](../paper-management/README.md) 返回的当前版本。只处理手动课程和各平台当前目录中的论文。上传和打印都使用 [paper-source](../../packages/paper-source/markdown.ts)，按要求包内的 AGENTS.md 校验。课程名称取自 D1，封面和正文标题取自同一个 H1。学年按上海时间 9 月开始，2 月至 8 月为第二学期。
+
+所有生成请求通过 D1 原子登记正在生成的版本，生成结束后释放，意外中断时 10 分钟后可重试。批量请求附带 `X-Paper-Batch: 1`，会核对提交状态并跳过已提交课程。批量生成还会检查 R2，避免覆盖已有 PDF。单门课仍可手动重新生成。
 
 通过 D1 核对版本后，只访问该版本目录内的 Markdown 和已登记配图。打印前后及下载读取后核对版本，产物保存到 `papers/{courseId}/{version}/paper.pdf`。同版本重新生成失败时保留原 PDF。上传替换或删除会清理旧产物。列表根据当前版本的 R2 HEAD 返回 `paper.pdfReady`，刷新和下载都不启动浏览器。
 

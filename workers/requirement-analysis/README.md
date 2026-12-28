@@ -40,7 +40,7 @@ pnpm dev:analysis
 | `ANALYSIS_QUEUE`       | `auto-paper-requirement-analysis`，同步与分析 Worker 均可生产消息                                                                                                                                                                                                                                                  |
 | 死信消费者             | `auto-paper-requirement-analysis-dlq`，由分析 Worker 消费。两个消费者均为单条、并发 1、最多重试 3 次                                                                                                                                                                                                               |
 
-发布前确认两个队列已创建且没有冲突的消费者。先从根目录运行 `pnpm db:migrate:remote`，按顺序应用迁移至 [0003_assessment_content.sql](../../migrations/0003_assessment_content.sql)，再依次发布分析 Worker、同步 Worker、Web。根脚本分别为 `deploy:analysis`、`deploy:sync`、`deploy:web`。保持 `workersDev: false`、`previewUrls: false`，无需公网路由。上线后通过可信的内部调用方执行一次补充分析。
+发布前确认两个队列已创建且没有冲突的消费者。先从根目录运行 `pnpm db:migrate:remote`，应用[全部迁移](../../migrations/)，再依次发布分析 Worker、同步 Worker、Web。根脚本分别为 `deploy:analysis`、`deploy:sync`、`deploy:web`。保持 `workersDev: false`、`previewUrls: false`，无需公网路由。上线后通过可信的内部调用方执行一次补充分析。
 
 ## 内部接口
 
@@ -56,13 +56,13 @@ curl -sS -X POST "$base/analyses/retry"
 curl -sS -X POST "$base/courses/1/materials/2/3/reanalyze"
 ```
 
-| 请求                                                              | 语义                                                                                                                                                           |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /analyses`                                                   | 当前目录中已获取的附件、考试和作业。每项包含 `courseId`、`nodeId`、`materialId`、`kind`、`sha256`、`status`、`attempts`、`error`、`updatedAt` 和 `requirement` |
-| `POST /analyses/reanalyze`                                        | 手动提交当前目录中尚未分析、分析失败或成功但 `requirement` 为 null 的文档。可传 `?courseId=1` 限定课程。跳过已提取要求及所有排队中、执行中的任务               |
-| `POST /analyses/backfill`                                         | 补齐当前版本缺失、投递失败或超时的任务。跳过成功结果，包括已判定没有要求的文档                                                                                 |
-| `POST /analyses/retry`                                            | 批量重新投递当前版本的失败任务。额度恢复、对象修复后使用                                                                                                       |
-| `POST /courses/:courseId/materials/:nodeId/:materialId/reanalyze` | 强制重新分析指定资料。`kind` 默认值为 `material`，考试和作业分别传 `?kind=exam` 和 `?kind=work`。同内容的资料共享新状态                                        |
+| 请求                                                              | 语义                                                                                                                                                                           |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /analyses`                                                   | 手动课程与各平台当前目录中已获取的附件、考试和作业。每项包含 `courseId`、`nodeId`、`materialId`、`kind`、`sha256`、`status`、`attempts`、`error`、`updatedAt` 和 `requirement` |
+| `POST /analyses/reanalyze`                                        | 手动提交当前目录中尚未分析、分析失败或成功但 `requirement` 为 null 的文档。可传 `?courseId=1` 限定课程。跳过已提取要求及所有排队中、执行中的任务                               |
+| `POST /analyses/backfill`                                         | 补齐当前版本缺失、投递失败或超时的任务。跳过成功结果，包括已判定没有要求的文档                                                                                                 |
+| `POST /analyses/retry`                                            | 批量重新投递当前版本的失败任务。额度恢复、对象修复后使用                                                                                                                       |
+| `POST /courses/:courseId/materials/:nodeId/:materialId/reanalyze` | 强制重新分析指定资料。`kind` 默认值为 `material`，考试和作业分别传 `?kind=exam` 和 `?kind=work`。同内容的资料共享新状态                                                        |
 
 POST 无需请求体。批量接口每页最多投递 100 个不同的哈希。202 响应中 `data.queued` 是实际投递数，若 `data.nextCursor` 非空，保留原课程范围并传入 `after=<nextCursor>` 继续，直至返回 null。即使当前页因并发提交而投递 0 条，也应按游标继续。单份重分析只返回投递数。成功响应为 `{ "ok": true, "data": ... }`。失败响应为 `{ "ok": false, "error": { "code": "..." } }`，400 表示参数错误，404 表示资源不存在，405 表示方法错误，503 表示队列投递失败（`QUEUE_SEND`）或分析表缺失（`ANALYSIS_SCHEMA_MISSING`），500 表示其他内部异常。
 
