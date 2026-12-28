@@ -38,8 +38,11 @@ async function readForm(request: Request) {
 	if (size > limit) {
 		return tooLarge();
 	}
-	const name = form?.get("name");
-	const file = form?.get("file");
+	if (!form) {
+		return badForm();
+	}
+	const name = form.get("name");
+	const file = form.get("file");
 	if (
 		typeof name !== "string" ||
 		!name.trim() ||
@@ -52,19 +55,19 @@ async function readForm(request: Request) {
 		return tooLarge();
 	}
 	const extension = /\.(docx?)$/i.exec(file.name)?.[1].toLowerCase();
+	const badFile = () => invalid("INVALID_FILE", "请上传有效的 .doc 或 .docx 格式的 Word 文档。");
+	if (extension !== "doc" && extension !== "docx") {
+		return badFile();
+	}
 	const bytes = Buffer.from(await file.arrayBuffer());
 	// Reject renamed files without unpacking uploaded archives in the sync Worker.
-	if (
-		extension === "docx"
-			? !bytes.subarray(0, 4).equals(Buffer.from("504b0304", "hex")) ||
-				!bytes.includes("word/document.xml")
-			: extension !== "doc" ||
-				!bytes.subarray(0, 8).equals(Buffer.from("d0cf11e0a1b11ae1", "hex")) ||
-				!bytes.includes("WordDocument", 0, "utf16le")
-	) {
-		return invalid("INVALID_FILE", "请上传有效的 .doc 或 .docx 格式的 Word 文档。");
+	const valid = extension === "docx"
+		? bytes.subarray(0, 4).equals(Buffer.from("504b0304", "hex")) && bytes.includes("word/document.xml")
+		: bytes.subarray(0, 8).equals(Buffer.from("d0cf11e0a1b11ae1", "hex")) && bytes.includes("WordDocument", 0, "utf16le");
+	if (!valid) {
+		return badFile();
 	}
-	return { name: name.trim(), fileName: file.name, extension, bytes };
+	return { name: name.trim(), fileName: file.name, extension, bytes } as const;
 }
 
 export async function addManualCourse(request: Request, env: Env): Promise<Response> {
