@@ -39,7 +39,9 @@ async function verify(port) {
 		}
 		const errors = await request(`/sync/${id}/errors`);
 		console.log("课程与错误码", [
-			...new Set(errors.map(({ source, courseId, code }) => `${source ?? "-"} ${courseId ?? "-"} ${code}`)),
+			...new Set(
+				errors.map(({ source, courseId, code }) => `${source ?? "-"} ${courseId ?? "-"} ${code}`),
+			),
 		]);
 		if (status !== "succeeded") {
 			return false;

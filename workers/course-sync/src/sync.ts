@@ -87,7 +87,8 @@ async function discover(env: Env, task: Task) {
 						source,
 						courses: [...new Map(courses.map((course) => [course.id, course])).values()],
 						session: await seal(env.SESSION_KEY, task.run_id + ":" + source, {
-							origin, ...await platform.session(),
+							origin,
+							...(await platform.session()),
 						}),
 					};
 				} catch (error) {
@@ -125,7 +126,13 @@ async function failOrRetry(
 	cursor = task.cursor,
 	writes: Array<D1PreparedStatement> = [],
 ) {
-	console.warn("Sync task failed", { runId: task.run_id, source: task.source, courseId: task.course_id, code: failure.code, attempt: message.attempts });
+	console.warn("Sync task failed", {
+		runId: task.run_id,
+		source: task.source,
+		courseId: task.course_id,
+		code: failure.code,
+		attempt: message.attempts,
+	});
 	if (!failure.retryable) {
 		const authFailures = [
 			"CREDENTIALS",
@@ -134,7 +141,10 @@ async function failOrRetry(
 			"SESSION_INVALID",
 			"SESSION_KEY_INVALID",
 		];
-		if (task.source && (failure.code.startsWith("CAPTCHA") || authFailures.includes(failure.code))) {
+		if (
+			task.source &&
+			(failure.code.startsWith("CAPTCHA") || authFailures.includes(failure.code))
+		) {
 			await abortPlatform(env.DB, task, failure.code);
 		} else {
 			await finishTask(env.DB, task, failure.code, writes);
@@ -183,7 +193,11 @@ async function consume(env: Env, message: Message, deadLetter: boolean) {
 		}
 		if (result.done) {
 			if (result.failed) {
-				console.warn("Material sync failed", { runId: task.run_id, source: task.source, courseId: task.course_id });
+				console.warn("Material sync failed", {
+					runId: task.run_id,
+					source: task.source,
+					courseId: task.course_id,
+				});
 			}
 			return await finishTask(
 				env.DB,

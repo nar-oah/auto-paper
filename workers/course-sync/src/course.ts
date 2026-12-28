@@ -184,7 +184,14 @@ async function scan(
 					extension = wordExtension(item.fileName, item.uploadPath, platform.origin);
 					if (extension) {
 						remaining -= ITEM_COST;
-						stored = await storeDocument(env.FILES, task.course_id!, node.id, item, extension, platform.origin);
+						stored = await storeDocument(
+							env.FILES,
+							task.course_id!,
+							node.id,
+							item,
+							extension,
+							platform.origin,
+						);
 					}
 				}
 			} catch (error) {
@@ -248,7 +255,10 @@ export async function processCourse(env: Env, task: Task, lastAttempt: boolean) 
 			failure = undefined;
 		}
 	}
-	const session = await seal(env.SESSION_KEY, context, { origin: platform.origin, ...await platform.session() });
+	const session = await seal(env.SESSION_KEY, context, {
+		origin: platform.origin,
+		...(await platform.session()),
+	});
 	writes.push(
 		env.DB.prepare(`
 		UPDATE sync_runs SET session = json_set(session, ?, ?), touched_at = CURRENT_TIMESTAMP WHERE id = ? AND ${activeRevision}

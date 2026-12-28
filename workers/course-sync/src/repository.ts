@@ -52,7 +52,8 @@ export async function saveCatalog(db: D1Database, task: Task, catalogs: Array<Ca
 	const rows = JSON.stringify(courses);
 	const sources = Object.keys(sessions);
 	const first = catalogs[0];
-	const error = !sources.length && "error" in first ? first.error : errors.length ? "PLATFORM_FAILURES" : null;
+	const error =
+		!sources.length && "error" in first ? first.error : errors.length ? "PLATFORM_FAILURES" : null;
 	// D1 allocates local integer IDs. Only the stable platform + remote ID can update an existing course.
 	await db.batch([
 		...errors,
@@ -78,7 +79,15 @@ export async function saveCatalog(db: D1Database, task: Task, catalogs: Array<Ca
 				catalog_ready = 1, touched_at = CURRENT_TIMESTAMP
 			WHERE id = ? AND ${activeRevision}
 		`)
-			.bind(courses.length, JSON.stringify(sessions), JSON.stringify(sources), error, task.run_id, task.id, task.revision),
+			.bind(
+				courses.length,
+				JSON.stringify(sessions),
+				JSON.stringify(sources),
+				error,
+				task.run_id,
+				task.id,
+				task.revision,
+			),
 	]);
 }
 
@@ -112,12 +121,14 @@ export function recordError(
 
 // A failed scan must not hide the previous originals and their analysis results.
 function retainMaterials(db: D1Database, runId: string) {
-	return db.prepare(`
+	return db
+		.prepare(`
 		UPDATE materials AS m SET last_run_id = ?1 WHERE m.status = 'downloaded' AND EXISTS (
 			SELECT 1 FROM courses c JOIN sync_tasks t ON t.course_id = c.id AND t.run_id = c.last_run_id
 			WHERE c.id = m.course_id AND c.last_run_id = ?1 AND c.previous_run_id = m.last_run_id AND t.status = 'failed'
 		)
-	`).bind(runId);
+	`)
+		.bind(runId);
 }
 
 // Derive counters from final states, so repeated deliveries never increment them twice.
@@ -190,13 +201,17 @@ export async function abortPlatform(db: D1Database, task: Task, code: string) {
 		AND course_id IN (SELECT id FROM courses WHERE source = ?) AND ${activeRevision}`;
 	const args = [task.run_id, task.source, task.id, task.revision];
 	await db.batch([
-		db.prepare(`
+		db
+			.prepare(`
 			INSERT OR IGNORE INTO sync_errors (run_id, task_id, course_id, code, source)
 			SELECT run_id, id, course_id, ?, ? FROM sync_tasks WHERE ${pending}
-		`).bind(code, task.source, ...args),
-		db.prepare(`UPDATE sync_runs SET error = ? WHERE id = ? AND ${activeRevision}`)
+		`)
+			.bind(code, task.source, ...args),
+		db
+			.prepare(`UPDATE sync_runs SET error = ? WHERE id = ? AND ${activeRevision}`)
 			.bind(code, task.run_id, task.id, task.revision),
-		db.prepare(`UPDATE sync_tasks SET status = 'failed', error = ?, cursor = NULL WHERE ${pending}`)
+		db
+			.prepare(`UPDATE sync_tasks SET status = 'failed', error = ?, cursor = NULL WHERE ${pending}`)
 			.bind(code, ...args),
 		retainMaterials(db, task.run_id),
 		...summarize(db, task.run_id),

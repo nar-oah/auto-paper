@@ -44,9 +44,16 @@ async function syncStatus(db: D1Database, id: string, errors: boolean) {
 		return failure(404, "RUN_NOT_FOUND");
 	}
 	if (!errors) {
-		const platformErrors = run.error ? (await db.prepare(`
+		const platformErrors = run.error
+			? (
+					await db
+						.prepare(`
 			SELECT DISTINCT source, code FROM sync_errors WHERE run_id = ? AND source IS NOT NULL AND node_id IS NULL
-		`).bind(run.id).all()).results : [];
+		`)
+						.bind(run.id)
+						.all()
+				).results
+			: [];
 		return success({ ...run, platformErrors });
 	}
 

@@ -3,7 +3,11 @@ import { SyncError } from "./errors";
 import type { Session } from "./platform";
 
 const encoder = new TextEncoder();
-const sessionSchema = z.object({ origin: z.string().min(1), token: z.string().min(1), jar: z.string().min(1) });
+const sessionSchema = z.object({
+	origin: z.string().min(1),
+	token: z.string().min(1),
+	jar: z.string().min(1),
+});
 
 export function secretBytes(secret: string) {
 	const bytes = encoder.encode(secret);
@@ -18,7 +22,11 @@ async function sessionKey(secret: string) {
 	return crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
-export async function seal(secret: string, runId: string, session: Session & { origin: string }): Promise<string> {
+export async function seal(
+	secret: string,
+	runId: string,
+	session: Session & { origin: string },
+): Promise<string> {
 	const iv = crypto.getRandomValues(new Uint8Array(12));
 	const encrypted = await crypto.subtle.encrypt(
 		{ name: "AES-GCM", iv, additionalData: encoder.encode(runId) },
