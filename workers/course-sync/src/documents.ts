@@ -3,7 +3,7 @@ import type { Material } from "./platform";
 
 type Extension = "doc" | "docx";
 
-const MAX_FILE_SIZE = 16 * 1024 * 1024;
+export const MAX_FILE_SIZE = 16 * 1024 * 1024;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 function downloadUrl(value: string, base?: URL): URL {
@@ -125,8 +125,19 @@ export async function storeDocument(
 	const bytes = await download(material.uploadPath, extension).catch((error: unknown) => {
 		throw error instanceof SyncError ? error : new SyncError("DOWNLOAD_NETWORK", true);
 	});
+	return saveDocument(bucket, courseId, nodeId, material.id, extension, bytes);
+}
+
+export async function saveDocument(
+	bucket: R2Bucket,
+	courseId: number,
+	nodeId: number,
+	materialId: number,
+	extension: Extension,
+	bytes: Uint8Array,
+) {
 	const { digest, sha256 } = await documentHash(bytes);
-	const key = `requirements/${courseId}/${nodeId}/${material.id}/${sha256}.${extension}`;
+	const key = `requirements/${courseId}/${nodeId}/${materialId}/${sha256}.${extension}`;
 	try {
 		if (!(await bucket.head(key))) {
 			await bucket.put(key, bytes, {
