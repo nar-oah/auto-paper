@@ -8,10 +8,12 @@ function invalid(code: string, message: string, status = 400) {
 	return Response.json({ ok: false, error: { code, message } }, { status, headers });
 }
 
+const badForm = () => invalid("INVALID_FORM", "请填写课程名称并上传一份论文要求文档。");
+const tooLarge = () => invalid("FILE_TOO_LARGE", "文档不能超过 16 MiB。", 413);
+const badFile = () => invalid("INVALID_FILE", "请上传有效的 .doc 或 .docx 格式的 Word 文档。");
+
 async function readForm(request: Request) {
 	const type = request.headers.get("Content-Type") ?? "";
-	const badForm = () => invalid("INVALID_FORM", "请填写课程名称并上传一份论文要求文档。");
-	const tooLarge = () => invalid("FILE_TOO_LARGE", "文档不能超过 16 MiB。", 413);
 	if (!request.body || !/^multipart\/form-data\s*;/i.test(type)) {
 		return badForm();
 	}
@@ -46,7 +48,8 @@ async function readForm(request: Request) {
 	if (
 		typeof name !== "string" ||
 		!name.trim() ||
-		!(file instanceof File) ||
+		!file ||
+		typeof file === "string" ||
 		Array.from(form.keys()).length !== 2
 	) {
 		return badForm();
@@ -55,7 +58,6 @@ async function readForm(request: Request) {
 		return tooLarge();
 	}
 	const extension = /\.(docx?)$/i.exec(file.name)?.[1].toLowerCase();
-	const badFile = () => invalid("INVALID_FILE", "请上传有效的 .doc 或 .docx 格式的 Word 文档。");
 	if (extension !== "doc" && extension !== "docx") {
 		return badFile();
 	}
@@ -75,7 +77,7 @@ async function readForm(request: Request) {
 
 export async function addManualCourse(request: Request, env: Env): Promise<Response> {
 	const upload = await readForm(request);
-	if (upload instanceof Response) {
+	if (!("fileName" in upload)) {
 		return upload;
 	}
 	const { name, fileName, extension, bytes } = upload;
