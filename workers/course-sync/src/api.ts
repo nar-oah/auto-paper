@@ -29,29 +29,31 @@ function failure(status: number, code: string, details: { id?: string } = {}, al
 }
 
 async function syncStatus(db: D1Database, id: string, errors: boolean) {
-	if (id === "latest" && !errors) {
-		await expireStaleSync(db);
-		const latest = await db
-			.prepare(`${runSummary} WHERE id != 'manual' ORDER BY rowid DESC LIMIT 1`)
-			.first();
-		return latest ? success(latest) : failure(404, "RUN_NOT_FOUND");
-	}
+	const latest = id === "latest" && !errors;
 	const parsed = runId.safeParse(id);
-	if (!parsed.success) {
+	if (latest) {
+		await expireStaleSync(db);
+	} else if (!parsed.success) {
 		return failure(400, "INVALID_RUN_ID");
 	}
-	const run = await db.prepare(`${runSummary} WHERE id = ?`).bind(parsed.data).first();
+	const query = latest
+		? db.prepare(`${runSummary} WHERE id != 'manual' ORDER BY rowid DESC LIMIT 1`)
+		: db.prepare(`${runSummary} WHERE id = ?`).bind(parsed.data);
+	const run = await query.first<{ id: string; error: string | null }>();
 	if (!run) {
 		return failure(404, "RUN_NOT_FOUND");
 	}
 	if (!errors) {
-		return success(run);
+		const platformErrors = run.error ? (await db.prepare(`
+			SELECT DISTINCT source, code FROM sync_errors WHERE run_id = ? AND source IS NOT NULL AND node_id IS NULL
+		`).bind(run.id).all()).results : [];
+		return success({ ...run, platformErrors });
 	}
 
 	const rows = await db
-		.prepare(`SELECT task_id AS taskId, course_id AS courseId, node_id AS nodeId,
+		.prepare(`SELECT task_id AS taskId, course_id AS courseId, source, node_id AS nodeId,
 		material_id AS materialId, kind, code, created_at AS createdAt FROM sync_errors WHERE run_id = ? ORDER BY rowid`)
-		.bind(parsed.data)
+		.bind(run.id)
 		.all();
 	return success(rows.results);
 }
