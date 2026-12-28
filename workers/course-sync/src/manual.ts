@@ -40,7 +40,12 @@ async function readForm(request: Request) {
 	}
 	const name = form?.get("name");
 	const file = form?.get("file");
-	if (typeof name !== "string" || !name.trim() || !(file instanceof File) || Array.from(form.keys()).length !== 2) {
+	if (
+		typeof name !== "string" ||
+		!name.trim() ||
+		!(file instanceof File) ||
+		Array.from(form.keys()).length !== 2
+	) {
 		return badForm();
 	}
 	if (file.size > MAX_FILE_SIZE) {
@@ -49,8 +54,14 @@ async function readForm(request: Request) {
 	const extension = /\.(docx?)$/i.exec(file.name)?.[1].toLowerCase();
 	const bytes = Buffer.from(await file.arrayBuffer());
 	// Reject renamed files without unpacking uploaded archives in the sync Worker.
-	if (extension === "docx" ? !bytes.subarray(0, 4).equals(Buffer.from("504b0304", "hex")) || !bytes.includes("word/document.xml")
-		: extension !== "doc" || !bytes.subarray(0, 8).equals(Buffer.from("d0cf11e0a1b11ae1", "hex")) || !bytes.includes("WordDocument", 0, "utf16le")) {
+	if (
+		extension === "docx"
+			? !bytes.subarray(0, 4).equals(Buffer.from("504b0304", "hex")) ||
+				!bytes.includes("word/document.xml")
+			: extension !== "doc" ||
+				!bytes.subarray(0, 8).equals(Buffer.from("d0cf11e0a1b11ae1", "hex")) ||
+				!bytes.includes("WordDocument", 0, "utf16le")
+	) {
 		return invalid("INVALID_FILE", "请上传有效的 .doc 或 .docx 格式的 Word 文档。");
 	}
 	return { name: name.trim(), fileName: file.name, extension, bytes };
@@ -70,11 +81,20 @@ export async function addManualCourse(request: Request, env: Env): Promise<Respo
 		const { key, sha256, size } = await saveDocument(env.FILES, id, 1, 1, extension, bytes);
 		try {
 			await env.DB.batch([
-				env.DB.prepare("INSERT INTO courses (id, name, source, last_run_id) VALUES (?, ?, 'manual', 'manual')").bind(id, name),
+				env.DB.prepare(
+					"INSERT INTO courses (id, name, source, last_run_id) VALUES (?, ?, 'manual', 'manual')",
+				).bind(id, name),
 				env.DB.prepare(`INSERT INTO materials (course_id, node_id, node_name, id, name, file_name,
 					extension, r2_key, sha256, size, status, last_run_id)
-					VALUES (?, 1, '论文要求', 1, ?, ?, ?, ?, ?, ?, 'downloaded', 'manual')`)
-					.bind(id, fileName, fileName, extension, key, sha256, size),
+					VALUES (?, 1, '论文要求', 1, ?, ?, ?, ?, ?, ?, 'downloaded', 'manual')`).bind(
+					id,
+					fileName,
+					fileName,
+					extension,
+					key,
+					sha256,
+					size,
+				),
 			]);
 		} catch (error) {
 			// A concurrent insert can win the same ID after our initial check.
@@ -91,7 +111,10 @@ export async function addManualCourse(request: Request, env: Env): Promise<Respo
 			analysisWarning = true;
 			console.warn("ANALYSIS_QUEUE_SEND", { courseId: id });
 		}
-		return Response.json({ ok: true, data: { id, source: "manual", analysisWarning } }, { status: 201, headers });
+		return Response.json(
+			{ ok: true, data: { id, source: "manual", analysisWarning } },
+			{ status: 201, headers },
+		);
 	}
 	return invalid("COURSE_ID_CONFLICT", "无法分配课程编号，请重试。", 409);
 }
