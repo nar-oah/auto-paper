@@ -14,8 +14,8 @@
 		if (busy || pending) return;
 		const form = event.currentTarget;
 		const body = new FormData(form);
-		const name = String(body.get('name')).trim();
-		if (!name) {
+		const name = body.get('name');
+		if (typeof name !== 'string' || !name.trim()) {
 			error = '请填写课程名称。';
 			return;
 		}
@@ -35,8 +35,8 @@
 			dialog.close();
 			warning = result.data.analysisWarning;
 			message = warning
-				? `已添加「${name}」，分析任务提交失败，请在课程卡片中重新分析。`
-				: `已添加「${name}」。`;
+				? `已添加「${name.trim()}」，分析任务提交失败，请在课程卡片中重新分析。`
+				: `已添加「${name.trim()}」。`;
 			await refreshAll().catch(() => {
 				warning = true;
 				message += '课程列表刷新失败，请手动刷新数据。';
