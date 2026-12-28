@@ -39,12 +39,12 @@ async function verify(port) {
 		}
 		const errors = await request(`/sync/${id}/errors`);
 		console.log("课程与错误码", [
-			...new Set(errors.map(({ courseId, code }) => `${courseId ?? "-"} ${code}`)),
+			...new Set(errors.map(({ source, courseId, code }) => `${source ?? "-"} ${courseId ?? "-"} ${code}`)),
 		]);
 		if (status !== "succeeded") {
 			return false;
 		}
-		const courses = await request("/courses");
+		const courses = (await request("/courses")).filter((course) => course.source !== "manual");
 		console.log(
 			"课程数",
 			courses.length,
