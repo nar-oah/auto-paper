@@ -88,13 +88,16 @@ describe("Microlink discovery", () => {
 	it("applies the same origin restrictions to the school's HTML", async () => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(
-				new Response(`
+			vi
+				.fn()
+				.mockRejectedValueOnce(new Error("offline"))
+				.mockResolvedValueOnce(
+					new Response(`
 					<a href="https://valid.example/">在线课程测评考试平台</a>
 					<a href="https://user@invalid.example/">劳动课程测评考试平台</a>
 					<a href="http://invalid.example/">公益课程平台</a>
 				`),
-			),
+				),
 		);
 		expect(await discoverPlatforms()).toEqual({
 			online: "https://valid.example",
