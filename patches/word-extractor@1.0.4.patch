@@ -43,3 +43,15 @@ index 5e5bb728266e26343c55c9f47a9c18d0bd01901a..7bc9c7698c375bac39587b0d6de6e1ed
          readStream.on("readable", () => {
            // eslint-disable-next-line no-constant-condition
            while (true) {
+diff --git a/lib/word-ole-extractor.js b/lib/word-ole-extractor.js
+index 35381bbde9e27f3f60effb38c64e97e53662e471..cee1e88cbaca50fe5a2315d2ef67fc1b32294336 100644
+--- a/lib/word-ole-extractor.js
++++ b/lib/word-ole-extractor.js
+@@ -597,6 +597,7 @@ class WordOleExtractor {
+ 
+         const cbLocation = (crun + 1) * 4 + j * 13;
+         const cbIndex = papxFkpBlockBuffer.readUInt8(cbLocation) * 2;
++        if (cbIndex === 0) continue; // No paragraph properties for this run.
+ 
+         const cb = papxFkpBlockBuffer.readUInt8(cbIndex);
+         let grpPrlAndIstd = null;
