@@ -15,6 +15,16 @@ it("preserves every paragraph, punctuation mark and digit in a binary Chinese DO
 	);
 });
 
+it("skips a DOC paragraph run with no property record", async () => {
+	// The fixture's only PAPX page is in sector 5. A zero property offset means
+	// its page header and unused bytes must never be parsed as formatting codes.
+	const page = new DataView(doc.slice(0), 6 * 512, 512);
+	page.setUint32(0, 1556, true);
+	page.setUint8(8, 0);
+	page.setUint16(38, 0xc000, true);
+	expect(await extractText(page.buffer)).toBe(await extractText(doc));
+});
+
 it("preserves Chinese across DOCX chunk boundaries and includes table cells and footnotes", async () => {
 	expect(await extractText(docx)).toBe(
 		[
