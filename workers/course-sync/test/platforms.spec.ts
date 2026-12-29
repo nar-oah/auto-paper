@@ -61,22 +61,63 @@ describe("Microlink discovery", () => {
 		expect(await discoverPlatforms()).toEqual({ online, labor: null, publicWelfare: null });
 	});
 
-	it("reports retryable discovery errors without exposing upstream details", async () => {
+	it("reads the school's nested link labels when Microlink exhausts its daily limit", async () => {
+		const http = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(Response.json({ status: "fail", code: "ERATE" }, { status: 429 }))
+			.mockResolvedValueOnce(
+				new Response(`
+					<a href="https://online.example.org/login"><div><h3>在线课程测评考试平台</h3><p>查看详情</p></div></a>
+					<a href="https://labor.example.org/"><h3>劳动课程测评考试平台</h3></a>
+					<a href="https://welfare.example.org/?from=home"><h3>公益课程平台</h3></a>
+				`),
+			);
+		vi.stubGlobal("fetch", http);
+		expect(await discoverPlatforms()).toEqual({
+			online: "https://online.example.org",
+			labor: "https://labor.example.org",
+			publicWelfare: "https://welfare.example.org",
+		});
+		const [input, init] = http.mock.calls[1];
+		expect(input).toBe("https://www.bjbuft.edu.cn/index.htm");
+		expect(init?.redirect).toBe("manual");
+		expect(init?.headers).toBeUndefined();
+		expect(init?.body).toBeUndefined();
+	});
+
+	it("applies the same origin restrictions to the school's HTML", async () => {
 		vi.stubGlobal(
 			"fetch",
-			vi
-				.fn()
-				.mockRejectedValueOnce(new Error("private"))
-				.mockResolvedValueOnce(new Response("unreachable", { status: 424 }))
-				.mockResolvedValueOnce(new Response("not json"))
-				.mockResolvedValueOnce(Response.json({ status: "fail", data: {} }))
-				.mockResolvedValueOnce(Response.json({ data: null })),
+			vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(
+				new Response(`
+					<a href="https://valid.example/">在线课程测评考试平台</a>
+					<a href="https://user@invalid.example/">劳动课程测评考试平台</a>
+					<a href="http://invalid.example/">公益课程平台</a>
+				`),
+			),
 		);
-		for (let i = 0; i < 5; i++) {
+		expect(await discoverPlatforms()).toEqual({
+			online: "https://valid.example",
+			labor: null,
+			publicWelfare: null,
+		});
+	});
+
+	it("retries only after both discovery requests fail without exposing upstream details", async () => {
+		const http = vi.fn<typeof fetch>();
+		vi.stubGlobal("fetch", http);
+		for (const response of [
+			new Response("unreachable", { status: 424 }),
+			new Response("not json"),
+			Response.json({ status: "fail", data: {} }),
+			Response.json({ data: null }),
+		]) {
+			http.mockResolvedValueOnce(response).mockResolvedValueOnce(new Response("no links"));
 			await expect(discoverPlatforms()).rejects.toMatchObject({
 				message: "PLATFORM_DISCOVERY",
 				retryable: true,
 			});
 		}
+		expect(http).toHaveBeenCalledTimes(8);
 	});
 });

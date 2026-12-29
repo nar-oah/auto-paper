@@ -15,6 +15,13 @@ const save = () => storeDocument(env.FILES, 1, 2, material, "doc", platform);
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Word candidates", () => {
+	it("skips linked PDFs before checking the Word download host", () => {
+		expect(wordExtension("", "http://files.example.org/reading.pdf", platform)).toBeNull();
+		expect(() => wordExtension("", "http://files.example.org/reading.doc", platform)).toThrow(
+			"UNSAFE_DOWNLOAD_URL",
+		);
+	});
+
 	it("limits attachments to the storage host of the discovered platform", () => {
 		const other = "https://school.new-site.edu.cn";
 		expect(wordExtension("a.doc", "https://s3.new-site.edu.cn/a.doc", other)).toBe("doc");
@@ -89,7 +96,7 @@ describe("private document downloads", () => {
 		]);
 		for (const [, init] of get.mock.calls) {
 			expect(init?.redirect).toBe("manual");
-			expect(init?.headers).toBeUndefined();
+			expect(init?.headers).toEqual({ Referer: platform + "/" });
 			expect(init?.body).toBeUndefined();
 		}
 	});
