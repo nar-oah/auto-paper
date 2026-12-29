@@ -7,9 +7,8 @@ type Extension = "doc" | "docx";
 export const MAX_FILE_SIZE = 16 * 1024 * 1024;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
-function downloadUrl(value: string, origin: string, base?: URL): URL {
+function downloadUrl(url: URL | null, origin: string): URL {
 	const domain = getPublicSuffix(new URL(origin).hostname, { ignoreError: true });
-	const url = URL.parse(value, base);
 	if (
 		!url ||
 		url.protocol !== "https:" ||
@@ -41,12 +40,17 @@ export function wordExtension(
 	origin: string,
 ): Extension | null {
 	const name = suffix(fileName);
-	const path = pathSuffix(downloadUrl(uploadPath, origin));
+	const url = URL.parse(uploadPath);
+	const path = url && pathSuffix(url);
 	if ((!name && !path) || (name && path && name !== path)) {
 		throw new SyncError("FILE_TYPE_UNKNOWN");
 	}
 	const extension = path ?? name;
-	return extension === "doc" || extension === "docx" ? extension : null;
+	if (extension !== "doc" && extension !== "docx") {
+		return null;
+	}
+	downloadUrl(url, origin);
+	return extension;
 }
 
 async function readFile(response: Response): Promise<Uint8Array> {
@@ -86,7 +90,7 @@ async function readFile(response: Response): Promise<Uint8Array> {
 }
 
 async function download(uploadPath: string, extension: Extension, origin: string) {
-	let url = downloadUrl(uploadPath, origin);
+	let url = downloadUrl(URL.parse(uploadPath), origin);
 	const signal = AbortSignal.timeout(30_000);
 	for (let redirects = 0; ; redirects++) {
 		const path = pathSuffix(url);
@@ -94,8 +98,13 @@ async function download(uploadPath: string, extension: Extension, origin: string
 			throw new SyncError("FILE_TYPE_UNKNOWN");
 		}
 
-		// Always use a fresh GET, without any of the school API session headers.
-		const response = await fetch(url.href, { redirect: "manual", signal, cache: "no-store" });
+		// The bucket checks the referring site. Never send session headers or a page URL.
+		const response = await fetch(url.href, {
+			headers: { Referer: origin + "/" },
+			redirect: "manual",
+			signal,
+			cache: "no-store",
+		});
 		if (response.status === 200) {
 			return readFile(response);
 		}
@@ -105,7 +114,7 @@ async function download(uploadPath: string, extension: Extension, origin: string
 			if (!location || redirects >= 2) {
 				throw new SyncError("DOWNLOAD_REDIRECT");
 			}
-			url = downloadUrl(location, origin, url);
+			url = downloadUrl(URL.parse(location, url), origin);
 		} else if (response.status === 408 || response.status === 429 || response.status >= 500) {
 			throw new SyncError("DOWNLOAD_UNAVAILABLE", true);
 		} else {

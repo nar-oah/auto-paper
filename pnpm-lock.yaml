@@ -182,7 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  word-extractor@1.0.4: 7938764e9b086ea25cb3a459efad2b357e7b03750ad5223e5489bb374049121d
+  word-extractor@1.0.4: ac2a5029c89d8d1c0d78b9dc47384a215c023a71f217715021d09dd10cbd2c5f
 
 importers:
 
@@ -416,7 +416,7 @@ importers:
         version: link:../../packages/analysis-schedule
       word-extractor:
         specifier: ^1.0.4
-        version: 1.0.4(patch_hash=7938764e9b086ea25cb3a459efad2b357e7b03750ad5223e5489bb374049121d)
+        version: 1.0.4(patch_hash=ac2a5029c89d8d1c0d78b9dc47384a215c023a71f217715021d09dd10cbd2c5f)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -6523,7 +6523,7 @@ snapshots:
 
   why-is-node-running@3.2.1: {}
 
-  word-extractor@1.0.4(patch_hash=7938764e9b086ea25cb3a459efad2b357e7b03750ad5223e5489bb374049121d):
+  word-extractor@1.0.4(patch_hash=ac2a5029c89d8d1c0d78b9dc47384a215c023a71f217715021d09dd10cbd2c5f):
     dependencies:
       saxes: 5.0.1
       yauzl: 2.10.0
