@@ -105,7 +105,7 @@ const result = await response.json();
 ## 任务、存储和故障处理
 
 - D1 部分唯一索引限制同一时间只有一个运行中的批次。`POST /sync` 和 `GET /sync/latest` 都会检查运行中的批次。若超过两小时没有进展，系统会将批次标为失败，记录 `SYNC_TIMEOUT`，清除会话并释放同步锁。
-- 每个新批次先用 Microlink 读取学校官网（`https://www.bjbuft.edu.cn/index.htm`）公布的三个 HTTPS 地址，超时 45 秒。请求失败记录 `PLATFORM_DISCOVERY` 并通过队列重试。单个地址缺失或无效记录 `INVALID_PLATFORM_URL`，其他平台照常登录。
+- 每个新批次先用 Microlink 读取学校官网（`https://www.bjbuft.edu.cn/index.htm`）公布的三个 HTTPS 地址，超时 45 秒。遇到限流、请求失败或响应格式错误时，立即从同一官网页面按链接文字提取地址，超时 15 秒。两种方式都失败才记录 `PLATFORM_DISCOVERY` 并通过队列重试。单个地址缺失或无效记录 `INVALID_PLATFORM_URL`，其他平台照常登录。
 - `online`、`labor`、`publicWelfare` 使用同一套凭据和独立的 tough-cookie 会话。课程按 `(source, remote_id)` 匹配。学校请求使用远端 ID，D1 关联、文件路径和页面使用稳定的本地 ID。域名变化不影响匹配。
 - 通过 SHA-256 将高熵 `SESSION_KEY` 转为 AES-256 密钥，再用 AES-GCM、随机 12 字节 IV 和包含批次 ID、平台标识的附加认证数据加密平台地址、CookieJar 与 token。每次保存更新密文，结束时清空。队列消息只含任务 UUID 和进度版本。
 - 同一节点分别检查 `tabFile`、`tabExam` 和 `tabWork`，只处理严格为 `true` 的入口。考试和作业从列表链接提取 `examId` 或 `workId`，只读取可开始（`flag=0`）和进行中（`flag=1`）的任务。仅在可开始且入口页显示有效的开始按钮时请求开始，结果不确定时不重发。不会答题、提交或访问题目正文中的链接。
@@ -113,7 +113,7 @@ const result = await response.json();
 - 章节或资料接口明确返回 `status: false` 且提示“课程已结束”时，停止读取该课剩余节点，保留课程并按处理完成计数。没有附件节点的课程也正常完成。其他缺少列表或分页信息的异常仍记录为 `INVALID_RESPONSE`。
 - 课程清单和课程任务在一次 D1 事务中写入，每次最多投递 100 门。主队列保持 `maxBatchSize=1`、`maxConcurrency=1`。续接先入队再提交新进度，依赖主队列串行消费，请勿独立提高并发。旧版本和已完成任务的重复消息会被忽略。
 - 每次扫描按 28 次操作分配预算，额外预留登录、状态、排队和汇总开销。每个 Word 候选按最多 3 次 GET、2 次 R2 操作、1 次附件写入和 4 次分析投递及异常记录操作预留预算。大课程保存节点列表、当前节点、页码和页内偏移。页中续接会重读当前页，若学校在同步途中变更分页顺序，可能漏项或重复读取，可再次同步核对。参见 [Workers 限制](https://developers.cloudflare.com/workers/platform/limits/)、[D1 限制](https://developers.cloudflare.com/d1/platform/limits/)及 [Queues 限制](https://developers.cloudflare.com/queues/platform/limits/)。
-- 附件仅访问对应平台可注册域名下的 HTTPS `s3` 子域名，逐跳校验最多两次重定向，不携带学校登录头。单文件限制 16 MiB，下载超时 30 秒。两处均无后缀或后缀冲突时记录 `FILE_TYPE_UNKNOWN` 并跳过。已明确为其他格式的文件直接略过。文件内容不做 Word 结构解析。
+- 先按文件名与路径后缀筛选 Word 附件，明确为其他格式的文件直接略过。两处均无后缀或后缀冲突时记录 `FILE_TYPE_UNKNOWN` 并跳过。下载仅访问对应平台可注册域名下的 HTTPS `s3` 子域名，逐跳校验最多两次重定向。`Referer` 只含平台根地址，不携带学校登录头。单文件限制 16 MiB，下载超时 30 秒。文件内容不做 Word 结构解析。
 - 每批次重新下载。R2 路径为 `requirements/{courseId}/{nodeId}/{materialId}/{sha256}.{extension}`。同一附件内容未变时复用对象，有变化时写入新对象并更新 D1。旧版对象暂不自动清理。
 - 候选资料成功写入 D1 后按 SHA-256 和分析版本申请任务，队列仅接收任务 UUID。同内容的资料共用结果。投递失败时游标保留待发哈希及资料标识，下次重试先补发，避免重复获取。重试耗尽会在同步错误列表记录 `ANALYSIS_QUEUE_SEND`，保留原件或正文并继续处理后续资料。可通过分析服务补发，下一次同步也会重新投递 `QUEUE_SEND` 任务。同步状态与分析状态独立。
 - 会话失效时每个课程任务最多重新登录一次。网络和存储瞬时错误按消息有限退避重试，最多重试 3 次。附件重试用尽后记录失败并继续扫描。仍无法处理的消息由死信消费者结束任务并汇总。所有平台均不可用时批次失败。错误接口只提供本地定义的代码。
