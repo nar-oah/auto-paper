@@ -21,7 +21,7 @@ it("skips a DOC paragraph run with no property record", async () => {
 	const page = new DataView(doc.slice(0), 6 * 512, 512);
 	page.setUint32(0, 1556, true);
 	page.setUint8(8, 0);
-	page.setUint16(38, 0xc000, true);
+	page.setUint16(38, 0xc0_00, true);
 	expect(await extractText(page.buffer)).toBe(await extractText(doc));
 });
 
